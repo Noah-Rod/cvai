@@ -35,6 +35,15 @@ Stop the app with `make stop`. Other useful commands are `make status`, `make lo
 `make restart`. Docker Compose reads `.env` when present; all environment variables are
 optional. The Makefile requires GNU Make and Docker Compose.
 
+To run optional iterative training without starting the app, use `make train` (one round) or
+`make train X=3`. The trainer requires all 36 card crops in `data/cards/`; it uses these only
+as a diagnostic on isolated cards. Synthetic fanned hands are used for training and validation;
+only candidates with higher synthetic validation mAP50 replace `models/best.pt`. The trainer
+uses an NVIDIA GPU, automatic batch sizing, at most four automatic loader workers, and disables
+RAM image caching by default to reduce memory pressure. Override with `WORKERS=N` or opt in to
+caching with `CACHE_RAM=on`. It requires Docker Desktop WSL 2 GPU support. Restart the API after
+training to load promoted weights.
+
 To use a trained model, set `JASS_MODEL_PATH=models/<name>.pt` in `.env` and run
 `docker compose restart api`.
 

@@ -3,6 +3,35 @@
 `tools/train.py` is the same everywhere; only `--device` changes. `tools/run_experiments.py`
 chains generate → export → train → evaluate for every experiment run.
 
+## Optional iterative Docker trainer
+
+Run `make train` for one round or `make train X=3` for three. This profile is not started by
+`make start`. Each round generates 3,000 synthetic hands (80/20 train/validation), checks that
+every class has at least four exported examples in each split, then trains YOLO11n-OBB for 50
+epochs. Candidate and baseline are evaluated on the same synthetic validation split; only a
+strictly higher mAP50 promotes weights to `models/best.pt`. Later rounds start from the current
+best; the first round uses `yolo11n-obb.pt` if no best exists. Isolated card crops in
+`data/cards/` are scored separately as a diagnostic, not used to select weights, because those
+same card-face assets generate the synthetic data. Per-round promotion scores are saved under
+`runs/iterative-scores/`; candidate validation and crop evaluation reports remain in `runs/`.
+Restart the API to load promoted weights. The trainer uses the NVIDIA GPU with automatic batch
+sizing (`-1`), at most four loader workers when `WORKERS=auto`, and no RAM image cache by default
+to reduce memory pressure. `make train X=2 BATCH=16 WORKERS=8` overrides those defaults; use
+`CACHE_RAM=on` to opt into RAM caching or `CACHE_RAM=off` to ensure it stays disabled.
+GPU training requires Docker Desktop's WSL 2 backend, a current NVIDIA Windows driver, and an
+updated WSL kernel (`wsl --update`). The trainer image pins PyTorch 2.7.1 / torchvision 0.22.1
+CUDA 12.6 wheels after installing project dependencies; this keeps the GTX 1080 Ti's Pascal
+architecture supported and prevents dependencies from replacing CUDA PyTorch with CPU wheels.
+Verify container CUDA access with:
+
+```powershell
+docker compose --profile train run --rm trainer python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
+```
+
+The trainer fails before data generation if CUDA is unavailable. WSL 2 dynamically allocates
+resources; adjust its `.wslconfig` CPU and memory limits if they are lower than the host's
+available resources. Leave headroom for Windows and other processes.
+
 | Where | When | Device |
 |---|---|---|
 | Windows laptop, native with `uv` | smoke tests, small runs, evaluation | `--device cpu` |

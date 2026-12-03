@@ -64,6 +64,26 @@ services:
       - ./models:/app/models
       - ./runs:/app/runs
 
+  # Opt-in, one-shot training. Normal `make start` does not launch this service.
+  trainer:
+    profiles: ["train"]
+    build:
+      context: .
+      dockerfile: docker/trainer.Dockerfile
+    image: jass-cv-trainer:dev
+    working_dir: /app
+    environment:
+      PYTHONPATH: /app/src
+      YOLO_CONFIG_DIR: /tmp/ultralytics
+    gpus: all
+    shm_size: 8gb
+    volumes:
+      - ./src:/app/src:ro
+      - ./tools:/app/tools:ro
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./runs:/app/runs
+
   # Self-hosted labeling of the real photos: http://localhost:8080
   #   docker compose --profile label up -d labelstudio
   labelstudio:
