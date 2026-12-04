@@ -7,7 +7,7 @@ git-ignored (see `data/README.md`).
 |---|---|---|
 | 36 card faces (`data/cards/`) | input of the generator | 36 photos + 1 command |
 | Synthetic hands (`data/synth/`) | training + validation | generated |
-| Real POV photos (`data/real/`) | **test** (all experiments) + a few for training (experiment 1) | photos + labeling |
+| Real POV photos (`data/real/test/`) | **test only** (all experiments), 5–6 photos | photos + card list |
 
 ## Classes
 
@@ -120,20 +120,18 @@ corner is less than 60 % visible get no corner box (`--min-corner-visible`). Car
 almost fully hidden (< 5 % visible) get no box at all (`--min-visible`).
 Images are hard-linked, not copied, so the five exports cost almost no disk space.
 
-For experiment 1, add real photos to training by repeating `--train`:
-`--train data/synth/v1/train --train data/real/train`.
+## 4. Real test photos
 
-## 4. Real photos
+We train on synthetic data only. The real photos are a small test set (**5–6 photos**) that
+shows how far the synthetic training gets us; they are never used for training.
 
 ### Capture protocol
 
 - **Own POV**: hold the fan as you would in a game; phone at eye position.
-- Vary: number of cards (3–12), which cards, fan width, lighting (daylight, lamp, evening),
-  background, both of your hands, phone and webcam.
-- **Capture sessions**: one session = one place/light/person. **Split by session, not by
-  photo**: photos of the same session are near-duplicates, so a session goes completely into
-  train *or* test.
-- Target: **test ≈ 80–100 photos** (≥ 5 sessions), **real train ≈ 50 photos** (other sessions).
+- With so few photos, make each one different: number of cards (3–12), which cards, fan
+  width, lighting (daylight, lamp, evening), background, both of your hands.
+- **Don't tune on them**: settle the generator and the confidence threshold before looking at
+  the test results, or say in the presentation that you tuned afterwards.
 
 ### Test set: just write down the cards
 
@@ -149,7 +147,11 @@ data/real/test/hands.csv
 Tip: lay the hand on the table, take a top-down photo for reference, then fan it and take
 the POV photo.
 
-### Real training photos (experiment 1): Label Studio
+### Optional extension: real training photos with Label Studio
+
+Not part of the plan. If there is time left, real photos with boxes can be added to the
+synthetic training data (repeat `--train`: `--train data/synth/v1/train --train
+data/real/train`). They need their own photos, never the test photos.
 
 ```bash
 docker compose --profile label up -d labelstudio      # http://localhost:8080
