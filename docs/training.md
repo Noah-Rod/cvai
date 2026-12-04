@@ -51,8 +51,8 @@ python -c "import torch; print(torch.cuda.is_available())"   # must print True
 If the repository is private, clone with a GitHub personal access token (read-only) as the
 password. Later sessions: `cd cvai && source .venv/bin/activate && git pull`.
 
-**Real photos.** The runs evaluate on `data/real/test/` (images + `hands.csv`) and exp1 adds
-`data/real/train/` (Label Studio export, see [dataset.md](dataset.md)). Zip `data/real/` on
+**Real photos.** The runs evaluate on `data/real/test/` (images + `hands.csv`, see
+[dataset.md](dataset.md#4-real-test-photos)); training is synthetic only. Zip `data/real/` on
 your laptop, drag the zip into the JupyterLab file browser, then `unzip real.zip -d data/`.
 Without a test set the runs still train; evaluation is skipped and runs again later.
 
@@ -87,7 +87,7 @@ from its last epoch.
 
 **Time and disk (estimates).** Generating 3,000 hands takes ~4 min on 4 CPU cores and
 ~310 MB per augmentation level (exp1 needs three: ~1 GB). Training is ~30–60 min per run on a
-GPU at 50 epochs. Both experiments: 8 runs, roughly an evening. If the GPU runs out of
+GPU at 50 epochs. Both experiments: 6 runs, roughly an evening. If the GPU runs out of
 memory, pass `--batch 8`; `--batch -1` lets Ultralytics pick the largest batch that fits.
 
 **Results**
@@ -127,7 +127,7 @@ If the repository is private, add a GitHub token as a Kaggle *Secret* and clone 
 upload the repo as a Kaggle dataset.
 
 Kaggle's free GPU quota is limited per week (check the current amount in your account).
-~8 runs fit if you keep `--epochs` reasonable (start with 30–50).
+~6 runs fit if you keep `--epochs` reasonable (start with 30–50).
 
 ## Using a trained model
 

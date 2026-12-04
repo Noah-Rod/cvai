@@ -18,10 +18,10 @@ The project is a small **study** with an app as its demo:
 |---|---|---|---|
 | D1 | Use case | Fanned hand, own POV, variable hand size | One focused, hard CV problem (overlap, rotation, cards that look alike) |
 | D2 | What we label | **Compared experimentally** (experiment 2) | Corners are readable but sometimes not enough, so the answer isn't obvious |
-| D3 | Training data | **Synthetic** (own generator) + a few real photos | Labels for free, any amount; the generator is our own CV work |
-| D4 | Labeling | **Label Studio, self-hosted** (`docker compose --profile label`) | Only needed for the small real set; data stays local |
+| D3 | Training data | **Synthetic only** (own generator); 5–6 real photos as the test set | Labels for free, any amount; the generator is our own CV work; the real photos measure how far synthetic data alone gets us |
+| D4 | Labeling | **No boxes on real photos**: the test set is a card list per photo (`hands.csv`) | The evaluation is task-level, so a card list is enough. Label Studio (`docker compose --profile label`) stays as an optional extension for real training photos |
 | D5 | Model | Ultralytics YOLO11n (upright boxes) / YOLO11n-obb (rotated boxes) | Fast path, both box types, same code; AGPL is fine for a course project |
-| D6 | Training compute | Same `tools/train.py` locally on Windows (CPU, slow) **or on the school GPU hub** (JupyterHub), driven by `tools/run_experiments.py`; Kaggle as fallback | No GPU in the laptops; experiments need ~8 runs; the hub has no weekly quota and needs no dataset uploads |
+| D6 | Training compute | Same `tools/train.py` locally on Windows (CPU, slow) **or on the school GPU hub** (JupyterHub), driven by `tools/run_experiments.py`; Kaggle as fallback | No GPU in the laptops; experiments need ~6 runs; the hub has no weekly quota and needs no dataset uploads |
 | D7 | Serving | PyTorch inside the API, local only | No deployment, so image size doesn't matter |
 | D8 | Live view | OpenCV desktop tool now; in-browser live view is a stretch goal | Browser live view is nice-to-have |
 | D9 | Data & weights storage | Card photos in git; generated data (`data/synth`, `data/exports`) git-ignored; weights as GitHub Release assets | Card photos are small and needed by everyone; generated data is reproducible from cards + seed |
@@ -37,12 +37,10 @@ flowchart LR
         faces --> synth["jass_cv.synth<br/>fan layout · occlusion · thumb<br/>lighting · blur · noise"]
         bg[("backgrounds / hand cut-outs")] --> synth
         synth --> ann[("synthetic annotations<br/>quad · corner · visibility")]
-        real["real POV photos"] --> ls["Label Studio"] --> conv["labelstudio_to_annotations.py"] --> realann[("real annotations")]
-        real --> csv[("test: hands.csv<br/>card list per photo")]
+        real["5–6 real POV photos"] --> csv[("test: hands.csv<br/>card list per photo")]
     end
     subgraph exp["Experiments (person B)"]
         ann --> export["jass_cv.dataset export<br/>5 box variants"]
-        realann --> export
         export --> train["tools/train.py<br/>(local or GPU hub)"]
         train --> weights[("models/*.pt")]
         weights --> eval["tools/evaluate.py<br/>card P/R/F1 · exact-hand accuracy"]
@@ -59,15 +57,14 @@ flowchart LR
 
 ### Experiment 1: how well does synthetic data transfer to real photos?
 
-Train the same model (best box variant from experiment 2, or `corner_obb` as default) on:
+Train the same model (best box variant from experiment 2, or `corner_obb` as default) on
+synthetic data with three levels of augmentation and test it on the real photos:
 
 | Run | Training data |
 |---|---|
 | 1a | synthetic, `--aug none` (clean renders) |
 | 1b | synthetic, `--aug basic` (brightness/contrast) |
 | 1c | synthetic, `--aug full` (+ colour temperature, uneven light, blur, noise, shadows, JPEG) |
-| 1d | 1c + ~20 real labeled photos |
-| 1e | 1c + ~50 real labeled photos |
 
 Optional extra factors: real background photos vs procedural backgrounds; thumb occluder on/off.
 
@@ -98,6 +95,9 @@ Different box types can't be compared with box mAP, so the main metric is
 - per-card recall and likely confusions (Under/Ober, 6–9, suits)
 
 Box mAP on the synthetic validation split is reported as a secondary number.
+
+The real test set is small (5–6 photos, ~50 cards), so the scores are indicative: card F1 is
+the main number, and every test photo is shown with its predictions in the error analysis.
 
 ## Code structure
 
@@ -143,4 +143,4 @@ Principles that stay from the scaffold:
 - **Fan direction**: the generator assumes cards fanned left to right with each card on top
   of the previous one (the top-left corner stays visible). Mirror it if one of you fans the
   other way.
-- **Compute**: ~8–10 training runs. Use the GPU hub for the experiments, local CPU for smoke tests.
+- **Compute**: ~6 training runs. Use the GPU hub for the experiments, local CPU for smoke tests.
