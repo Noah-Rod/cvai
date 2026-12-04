@@ -2,16 +2,17 @@
 
   python tools/run_experiments.py --list                     # what would run
   python tools/run_experiments.py exp2                       # the 4 box variants
-  python tools/run_experiments.py exp1 --variant corner_obb  # training data, best variant
+  python tools/run_experiments.py exp1 --variant corner_obb  # augmentation, best variant
   python tools/run_experiments.py exp2-corner_obb            # a single run
   python tools/run_experiments.py exp2-corner_obb --size s   # same run with YOLO11s
   python tools/run_experiments.py --summary                  # results tables (markdown)
 
 Each run: generate synthetic hands → export one box variant → train → evaluate on the real
-test set (data/real/test, with and without the known card count). Every step is skipped when
-its output exists, so the same command resumes after an interruption; an interrupted training
-continues from its last epoch. Runs that share data share it (all exp2 runs use the same
-synthetic hands; `exp1` with `--aug full` is the matching exp2 run).
+test photos (data/real/test, with and without the known card count). Training is synthetic
+only; the real photos are never trained on. Every step is skipped when its output exists, so
+the same command resumes after an interruption; an interrupted training continues from its
+last epoch. Runs that share data share it (all exp2 runs use the same synthetic hands;
+`exp1` with `--aug full` is the matching exp2 run).
 
 `--size` picks the YOLO11 model size (n = nano, the default; s = small, ~3x the parameters;
 m = medium). Runs with a size other than n get a `-yolo11<size>` suffix, so their results
@@ -40,7 +41,6 @@ from jass_cv.dataset import VARIANTS  # noqa: E402
 SYNTH_N = 3000
 BOX_VARIANTS = ("full_aabb", "full_obb", "corner_aabb", "corner_obb")  # experiment 2
 SIZES = ("n", "s", "m")  # YOLO11 model sizes
-REAL_TRAIN = ROOT / "data" / "real" / "train"
 REAL_TEST = ROOT / "data" / "real" / "test"
 
 
@@ -49,7 +49,6 @@ class Run:
     name: str
     variant: str
     aug: str = "full"
-    real: int = 0  # number of real training photos added to the synthetic ones
     size: str = "n"  # YOLO11 model size
 
     @property
@@ -59,7 +58,7 @@ class Run:
     @property
     def data_key(self) -> str:
         """Name of the exported dataset: runs that train on the same data share it."""
-        return f"v1-{self.variant}-aug_{self.aug}" + (f"-real{self.real}" if self.real else "")
+        return f"v1-{self.variant}-aug_{self.aug}"
 
 
 def sized(run: Run, size: str) -> Run:
@@ -75,7 +74,6 @@ def exp2_runs() -> list[Run]:
 def exp1_runs(variant: str) -> list[Run]:
     runs = [Run(f"exp1-{variant}-aug_{aug}", variant, aug) for aug in ("none", "basic")]
     runs.append(Run(f"exp2-{variant}", variant))  # aug full = the exp2 run, trained once
-    runs += [Run(f"exp1-{variant}-real{n}", variant, real=n) for n in (20, 50)]
     return runs
 
 
@@ -147,35 +145,13 @@ def ensure_synth(aug: str, workers: int) -> Path:
     return out
 
 
-def real_subset(n: int) -> Path:
-    """The first n photos of a fixed shuffle of data/real/train, so real20 ⊂ real50."""
-    import random
-
-    src = REAL_TRAIN / "annotations.jsonl"
-    if not src.exists():
-        raise SystemExit(f"{src} missing: label the real training photos first (docs/dataset.md)")
-    records = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line]
-    if len(records) < n:
-        raise SystemExit(f"need {n} real training photos, {src} has {len(records)}")
-    random.Random(0).shuffle(records)
-    out = ROOT / "data" / "exports" / "_real" / f"train-{n}"
-    out.mkdir(parents=True, exist_ok=True)
-    with open(out / "annotations.jsonl", "w", encoding="utf-8") as fh:
-        for r in records[:n]:
-            fh.write(json.dumps({**r, "file": str((REAL_TRAIN / r["file"]).resolve())}) + "\n")
-    return out
-
-
 def ensure_export(run: Run, workers: int) -> Path:
     data_yaml = ROOT / "data" / "exports" / run.data_key / "data.yaml"
     if data_yaml.exists():
         return data_yaml
     synth = ensure_synth(run.aug, workers)
-    train = ["--train", synth / "train"]
-    if run.real:
-        train += ["--train", real_subset(run.real)]
     out = data_yaml.parent
-    sh("-m", "jass_cv.dataset", "export", "--variant", run.variant, *train,
+    sh("-m", "jass_cv.dataset", "export", "--variant", run.variant, "--train", synth / "train",
        "--val", synth / "val", "--out", out)  # fmt: skip
     return data_yaml
 
@@ -279,7 +255,7 @@ def main(argv: list[str] | None = None) -> None:
                 for r in (sized(r, args.size) for r in runs):
                     done = (ROOT / "models" / f"{r.name}.pt").exists()
                     print(f"  {'done' if done else '    '}  {r.name:40s} {r.variant:12s} "
-                          f"aug={r.aug:5s} real={r.real}")  # fmt: skip
+                          f"aug={r.aug}")  # fmt: skip
         return
     if not args.targets:
         ap.error("name exp1, exp2 or a run (see --list)")

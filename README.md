@@ -16,12 +16,12 @@ Course project (CV/AI, 2 people × ~15 h) built as a small study:
 | **Prediction API** | FastAPI: `/predict`, `/predict/annotated`, `/hand/diff` | `src/jass_cv/api/` |
 | **Frontend** | Streamlit: photo/snapshot → hand, "played since last photo" | `src/jass_cv/frontend/` |
 | **Live-feed dev tool** | OpenCV window on webcam/video, local model or via the API | `tools/live_detect.py` |
-| **Labeling** | Label Studio (self-hosted) for the real photos | `labeling/`, compose profile `label` |
+| **Labeling** | optional: Label Studio (self-hosted) for real training photos | `labeling/`, compose profile `label` |
 
 **Status:** pipeline complete; the 36 real card faces are in `data/cards/` and the corner
-region is tuned to them. Next: real test photos and a first synthetic-only baseline (see the
-[project plan](docs/project-plan.md)). Without trained weights the API uses a *dummy* detector
-that returns one fake card.
+region is tuned to them. Training is synthetic only; 5–6 real photos are the test set. Next:
+those test photos and a first baseline (see the [project plan](docs/project-plan.md)).
+Without trained weights the API uses a *dummy* detector that returns one fake card.
 
 ## Quickstart: app (Docker Desktop)
 

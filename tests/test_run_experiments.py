@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -21,37 +20,14 @@ def test_exp2_covers_the_four_box_variants():
 def test_exp1_reuses_the_exp2_run_for_full_augmentation():
     runs = rx.select(["exp2", "exp1"], "corner_aabb")
     names = [r.name for r in runs]
-    assert len(names) == len(set(names)) == 4 + 4  # exp2-corner_aabb is shared
+    assert len(names) == len(set(names)) == 4 + 2  # exp2-corner_aabb is shared
     assert rx.Run("exp2-corner_aabb", "corner_aabb") in rx.exp1_runs("corner_aabb")
-    assert [r.real for r in rx.exp1_runs("corner_aabb")] == [0, 0, 0, 20, 50]
+    assert [r.aug for r in rx.exp1_runs("corner_aabb")] == ["none", "basic", "full"]
 
 
 def test_unknown_run_is_rejected():
     with pytest.raises(SystemExit):
         rx.select(["exp3"], "corner_obb")
-
-
-def test_real_subsets_are_nested_and_point_at_the_photos(tmp_path, monkeypatch):
-    real = tmp_path / "real" / "train"
-    real.mkdir(parents=True)
-    records = [
-        {"file": f"images/{i:03d}.jpg", "width": 1, "height": 1, "cards": []} for i in range(60)
-    ]
-    (real / "annotations.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n")
-    monkeypatch.setattr(rx, "REAL_TRAIN", real)
-    monkeypatch.setattr(rx, "ROOT", tmp_path)
-
-    def files(n):
-        lines = (rx.real_subset(n) / "annotations.jsonl").read_text().splitlines()
-        return [json.loads(line)["file"] for line in lines]
-
-    small, large = files(20), files(50)
-    assert len(small) == 20 and small == large[:20]
-    assert all(
-        Path(f).is_absolute() and Path(f).parent == (real / "images").resolve() for f in large
-    )
-    with pytest.raises(SystemExit):
-        rx.real_subset(61)
 
 
 def test_summary_reads_eval_and_validation_results(tmp_path, monkeypatch):
@@ -86,7 +62,6 @@ def test_model_size_changes_checkpoint_and_name_but_not_data():
 def test_exp1_full_augmentation_shares_the_exp2_dataset():
     keys = {r.name: r.data_key for r in rx.exp1_runs("corner_obb")}
     assert keys["exp2-corner_obb"] == "v1-corner_obb-aug_full"
-    assert keys["exp1-corner_obb-real20"] == "v1-corner_obb-aug_full-real20"
     assert len(set(keys.values())) == len(keys)
 
 

@@ -15,8 +15,8 @@ synthetic data alone gets us.
 
 - Ground truth for a test photo is just its card list in `data/real/test/hands.csv`, so no
   boxes need to be drawn.
-- **Out of scope:** real training photos, labeling in Label Studio, the "+ 20 / + 50 real"
-  runs of experiment 1. The code for them stays in the repo but isn't used.
+- **Out of scope:** real training photos, labeling in Label Studio, adding real photos to
+  experiment 1. The Label Studio setup stays in the repo as an optional extension.
 - **Don't tune on the test photos:** settle the generator and the confidence threshold
   before looking at the test results. If we change something after seeing them, we say so
   in the presentation.
@@ -42,14 +42,7 @@ synthetic data alone gets us.
 
 Training runs: 4 (exp. 2) + 2 (exp. 1, "aug full" is the exp. 2 run) = **6 runs**, each
 ~30–60 min on the GPU hub (estimate). Start them early and let them run while you do other
-tasks. Start experiment 1 by run name, because the `exp1` target also includes the real-photo
-runs:
-
-```bash
-python tools/run_experiments.py exp1-corner_obb-aug_none exp1-corner_obb-aug_basic --variant corner_obb
-```
-
-(Replace `corner_obb` with the winner of experiment 2.)
+tasks (commands in [training.md](training.md#experiment-runs-on-the-gpu-hub)).
 
 ## Milestones
 
