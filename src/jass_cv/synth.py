@@ -37,10 +37,11 @@ class SynthConfig:
     size: tuple[int, int] = (1024, 768)  # long side, short side; orientation is random
     min_cards: int = 3
     max_cards: int = 12
-    card_height: tuple[float, float] = (0.45, 0.8)  # card height / image short side
-    spread_deg: tuple[float, float] = (5.0, 13.0)  # angle between neighbouring cards
+    card_height: tuple[float, float] = (0.35, 0.8)  # card height / image short side
+    spread_deg: tuple[float, float] = (5.0, 16.0)  # angle between neighbouring cards
+    max_fan_deg: float = 120.0  # first to last card, so big hands don't fan into a circle
     pivot_depth: tuple[float, float] = (0.8, 1.3)  # pivot below card top, in card heights
-    rotation_deg: tuple[float, float] = (-25.0, 25.0)
+    rotation_deg: tuple[float, float] = (-15.0, 40.0)  # whole fan; + = clockwise (right hand)
     perspective: float = 0.10  # corner jitter of the global homography, fraction of size
     thumb_prob: float = 0.85
     aug: str = "full"  # none | basic | full   (ablation knob for experiment 1)
@@ -195,24 +196,29 @@ class HandGenerator:
                 y = self.rng.integers(img.shape[0] - h + 1)
                 return img[y : y + h, x : x + w].copy()
         # procedural fallback: gradient + blobs + noise
-        c0, c1 = self.rng.integers(0, 256, 3), self.rng.integers(0, 256, 3)
+        c0, c1 = self.muted_colour(), self.muted_colour()
         t = np.linspace(0, 1, w if self.rng.random() < 0.5 else h, dtype=np.float32)
         grad = (c0[None] * (1 - t[:, None]) + c1[None] * t[:, None]).astype(np.float32)
         img = np.broadcast_to(grad[None] if len(t) == w else grad[:, None], (h, w, 3)).copy()
         for _ in range(self.rng.integers(0, 8)):
             center = (int(self.rng.integers(w)), int(self.rng.integers(h)))
             axes = (int(self.rng.integers(10, w // 3)), int(self.rng.integers(10, h // 3)))
-            color = self.rng.integers(0, 256, 3).tolist()
+            color = self.muted_colour().tolist()
             cv2.ellipse(img, center, axes, float(self.rng.uniform(0, 180)), 0, 360, color, -1)
         img += self.rng.normal(0, 6, img.shape).astype(np.float32)
         return np.clip(cv2.GaussianBlur(img, (0, 0), 2), 0, 255).astype(np.uint8)
+
+    def muted_colour(self) -> np.ndarray:
+        """A random colour pulled towards its grey: real tables and walls are rarely vivid."""
+        c = self.rng.integers(0, 256, 3).astype(np.float32)
+        return c.mean() + (c - c.mean()) * self.u((0.1, 0.8))
 
     # -- layout -------------------------------------------------------------------
     def layout(self, n: int, w: int, h: int) -> tuple[list[np.ndarray], np.ndarray, float]:
         """Homographies face→image for n fanned cards (index 0 = left/bottom of the pile)."""
         cfg = self.cfg
         pivot = np.array([FACE_W * self.u((0.3, 0.6)), FACE_H * self.u(cfg.pivot_depth)])
-        spread = self.u(cfg.spread_deg)
+        spread = min(self.u(cfg.spread_deg), cfg.max_fan_deg / max(1, n - 1))
         fan = []
         for i in range(n):
             angle = (i - (n - 1) / 2) * spread + self.rng.normal(0, 0.8)
@@ -287,7 +293,7 @@ class HandGenerator:
         if level == "none":
             return img
         f = img.astype(np.float32)
-        f = f * self.u((0.7, 1.25)) + self.u((-30, 30))  # contrast / brightness
+        f = f * self.u((0.7, 1.4)) + self.u((-30, 30))  # contrast / brightness
         f *= self.rng.uniform(0.9, 1.1, 3)  # white balance
         if level == "full":
             h, w = f.shape[:2]
@@ -299,6 +305,8 @@ class HandGenerator:
                 np.cos(a) * np.linspace(-1, 1, w)[None] + np.sin(a) * np.linspace(-1, 1, h)[:, None]
             )
             f *= (1 + self.u((0, 0.35)) * ramp)[..., None]
+            grey = f.mean(axis=2, keepdims=True)  # dull light: less saturated colours
+            f = grey + (f - grey) * self.u((0.6, 1.0))
             if self.rng.random() < 0.5:  # defocus or motion blur
                 if self.rng.random() < 0.5:
                     f = cv2.GaussianBlur(f, (0, 0), self.u((0.5, 2.0)))
