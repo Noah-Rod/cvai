@@ -158,6 +158,18 @@ Tips: lay the hand on the table and take a top-down photo for reference, then fa
 the POV photo. On an iPhone set *Settings → Camera → Formats → Most Compatible* so photos are
 JPEG, not HEIC.
 
+### Table photos (not used yet)
+
+`data/real/table/images/` holds 6 top-down photos of cards lying on a table (dark table and
+marble), with the cards in each photo in `data/real/table/cards.csv` (same format as
+`hands.csv`). They are not a POV hand, so no tool or experiment reads them yet. Three photos
+show the same 17 cards (4869 is rearranged); together the photos cover 33 of the 36 cards
+(Eicheln 7, Eicheln Under and Schilten Under are missing). To check the labels:
+
+```bash
+uv run --extra frontend streamlit run tools/label_hands.py -- --images data/real/table/images --hands data/real/table/cards.csv
+```
+
 ### Optional extension: real training photos with Label Studio
 
 Not part of the plan. If there is time left, real photos with boxes can be added to the

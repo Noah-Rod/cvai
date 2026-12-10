@@ -12,5 +12,6 @@ data/
   synth/<name>/{train,val}/    # generator output: images/ + annotations.jsonl
   real/train/                  # real labeled photos (Label Studio → annotations.jsonl)
   real/test/images/ + hands.csv  # real test set: card list per photo
+  real/table/images/ + cards.csv  # top-down table photos: card list per photo (not used yet)
   exports/<name>/data.yaml     # YOLO datasets per box variant (jass_cv.dataset export)
 ```
