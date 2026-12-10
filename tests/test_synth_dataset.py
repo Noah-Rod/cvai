@@ -1,17 +1,20 @@
 import json
 
+import cv2
 import numpy as np
 import pytest
 
 from jass_cv.dataset import VARIANTS, export, label_lines, read_annotations
 from jass_cv.geometry import corner_quad_from_card_quad, corner_rect
-from jass_cv.synth import SynthConfig, generate, load_faces
+from jass_cv.synth import HandGenerator, SynthConfig, _shift, generate, load_faces
 
 
 @pytest.fixture(scope="module")
 def synth_dir(tmp_path_factory):
     out = tmp_path_factory.mktemp("synth")
-    gen_args = (load_faces(None, placeholder=True), SynthConfig(size=(320, 240)), [], [])
+    # no close-ups: the checks below assume the whole fan is inside the image
+    cfg = SynthConfig(size=(320, 240), closeup_prob=0.0)
+    gen_args = (load_faces(None, placeholder=True), cfg, [], [])
     generate(out, n=6, val_fraction=0.34, gen_args=gen_args, seed=1)
     return out
 
@@ -90,3 +93,47 @@ def test_label_lines_filters_hidden_corners():
     }
     assert [ln.split()[0] for ln in label_lines(record, "corner_aabb")] == ["1"]
     assert len(label_lines(record, "full_obb")) == 2
+
+
+def _inside_fraction(quad, w: int, h: int) -> float:
+    """Share of a polygon's area that lies inside a w x h image (rasterised with a margin)."""
+    pad = 2 * max(w, h)
+    canvas = np.zeros((h + 2 * pad, w + 2 * pad), np.uint8)
+    cv2.fillConvexPoly(canvas, np.round(np.asarray(quad) + pad).astype(np.int32), 1)
+    return canvas[pad : pad + h, pad : pad + w].sum() / max(1, canvas.sum())
+
+
+def test_closeup_cards_cut_off_by_the_edge_count_as_partly_visible():
+    cfg = SynthConfig(
+        size=(320, 240), closeup_prob=1.0, closeup_overflow=(0.15, 0.15), thumb_prob=0.0
+    )
+    gen = HandGenerator(load_faces(None, placeholder=True), cfg, seed=5)
+    cut = []
+    for _ in range(8):
+        img, cards = gen.sample()
+        h, w = img.shape[:2]
+        for c in cards:
+            inside = _inside_fraction(c["corner_quad"], w, h)
+            if inside < 0.95:
+                cut.append((c["corner_visible"], inside))
+    assert cut, "close-ups should cut some corners off at the image edge"
+    # a corner can't be more visible than the part of it that is in the image
+    assert all(visible <= inside + 0.03 for visible, inside in cut)
+
+
+def test_shadow_shift_does_not_wrap_round():
+    img = np.zeros((6, 6), np.float32)
+    img[-1, :] = 1  # e.g. the shadow of a card cut off at the bottom edge
+    shifted = _shift(img, 2)
+    assert shifted[:2].sum() == 0 and shifted[:, :2].sum() == 0  # np.roll would put it on top
+    np.testing.assert_array_equal(_shift(img, 0), img)
+
+
+def test_glare_only_lightens_cards():
+    gen = HandGenerator(load_faces(None, placeholder=True), SynthConfig(), seed=2)
+    f = np.full((60, 80, 3), 100, np.float32)
+    cards = np.zeros((60, 80), bool)
+    cards[:, :40] = True
+    out = gen.glare(f, cards)
+    np.testing.assert_allclose(out[:, 46:], 100, atol=1e-3)  # off the cards (beyond the blur)
+    assert out[:, :40].max() > 120 and out.min() >= 100 - 1e-3
