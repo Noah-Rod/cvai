@@ -125,7 +125,8 @@ def default_device() -> str:
 def sh(*args) -> None:
     cmd = [sys.executable, *map(str, args)]
     print("$", " ".join(cmd[1:]), flush=True)
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    # unbuffered: progress of the child steps shows up live in a log file (nohup ... > exp.log)
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUNBUFFERED": "1"}
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 
