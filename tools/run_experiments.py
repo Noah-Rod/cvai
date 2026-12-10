@@ -5,6 +5,7 @@
   python tools/run_experiments.py exp1 --variant corner_obb  # augmentation, best variant
   python tools/run_experiments.py exp2-corner_obb            # a single run
   python tools/run_experiments.py exp2-corner_obb --size s   # same run with YOLO11s
+  python tools/run_experiments.py gen2 --variant corner_aabb # best variant, generator v2
   python tools/run_experiments.py --summary                  # results tables (markdown)
 
 Each run: generate synthetic hands → export one box variant → train → evaluate on the real
@@ -13,6 +14,10 @@ only; the real photos are never trained on. Every step is skipped when its outpu
 the same command resumes after an interruption; an interrupted training continues from its
 last epoch. Runs that share data share it (all exp2 runs use the same synthetic hands;
 `exp1` with `--aug full` is the matching exp2 run).
+
+Generator versions: exp1 and exp2 use generator v1, so all their runs share one data
+generator. `gen2` trains one variant on generator v2 (glare, close-ups, smaller cards), to
+compare with the same variant's exp2 run on the same real photos.
 
 `--size` picks the YOLO11 model size (n = nano, the default; s = small, ~3x the parameters;
 m = medium). Runs with a size other than n get a `-yolo11<size>` suffix, so their results
@@ -50,6 +55,7 @@ class Run:
     variant: str
     aug: str = "full"
     size: str = "n"  # YOLO11 model size
+    gen: str = "v1"  # synthetic generator version (jass_cv.synth.GENERATORS)
 
     @property
     def model(self) -> str:
@@ -58,7 +64,7 @@ class Run:
     @property
     def data_key(self) -> str:
         """Name of the exported dataset: runs that train on the same data share it."""
-        return f"v1-{self.variant}-aug_{self.aug}"
+        return f"{self.gen}-{self.variant}-aug_{self.aug}"
 
 
 def sized(run: Run, size: str) -> Run:
@@ -77,8 +83,12 @@ def exp1_runs(variant: str) -> list[Run]:
     return runs
 
 
+def gen2_runs(variant: str) -> list[Run]:
+    return [Run(f"gen2-{variant}", variant, gen="v2")]
+
+
 def all_runs(variant: str) -> dict[str, Run]:
-    return {r.name: r for r in exp2_runs() + exp1_runs(variant)}
+    return {r.name: r for r in exp2_runs() + exp1_runs(variant) + gen2_runs(variant)}
 
 
 def select(targets: list[str], variant: str, size: str = "n") -> list[Run]:
@@ -88,6 +98,8 @@ def select(targets: list[str], variant: str, size: str = "n") -> list[Run]:
             runs += exp2_runs()
         elif t == "exp1":
             runs += exp1_runs(variant)
+        elif t == "gen2":
+            runs += gen2_runs(variant)
         elif t in known:
             runs.append(known[t])
         else:
@@ -132,15 +144,16 @@ def sh(*args) -> None:
 # ---------------------------------------------------------------------------- steps
 
 
-def synth_dir(aug: str) -> Path:
-    return ROOT / "data" / "synth" / f"v1-aug_{aug}"
+def synth_dir(aug: str, gen: str = "v1") -> Path:
+    return ROOT / "data" / "synth" / f"{gen}-aug_{aug}"
 
 
-def ensure_synth(aug: str, workers: int) -> Path:
-    out = synth_dir(aug)
+def ensure_synth(aug: str, workers: int, gen: str = "v1") -> Path:
+    out = synth_dir(aug, gen)
     if (out / ".complete").exists():
         return out
-    sh("-m", "jass_cv.synth", "--out", out, "--n", SYNTH_N, "--aug", aug, "--workers", workers)
+    sh("-m", "jass_cv.synth", "--out", out, "--n", SYNTH_N, "--aug", aug, "--gen", gen,
+       "--workers", workers)  # fmt: skip
     (out / ".complete").write_text("")
     return out
 
@@ -149,7 +162,7 @@ def ensure_export(run: Run, workers: int) -> Path:
     data_yaml = ROOT / "data" / "exports" / run.data_key / "data.yaml"
     if data_yaml.exists():
         return data_yaml
-    synth = ensure_synth(run.aug, workers)
+    synth = ensure_synth(run.aug, workers, run.gen)
     out = data_yaml.parent
     sh("-m", "jass_cv.dataset", "export", "--variant", run.variant, "--train", synth / "train",
        "--val", synth / "val", "--out", out)  # fmt: skip
@@ -231,7 +244,7 @@ def summary_table(runs: list[Run]) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("targets", nargs="*", help="exp1, exp2 or run names (see --list)")
+    ap.add_argument("targets", nargs="*", help="exp1, exp2, gen2 or run names (see --list)")
     ap.add_argument("--variant", default="corner_obb", choices=VARIANTS,
                     help="box variant for exp1 (the winner of exp2)")  # fmt: skip
     ap.add_argument("--size", default="n", choices=SIZES,
@@ -246,7 +259,11 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     if args.list or args.summary:
-        groups = {"Experiment 2": exp2_runs(), "Experiment 1": exp1_runs(args.variant)}
+        groups = {
+            "Experiment 2": exp2_runs(),
+            "Experiment 1": exp1_runs(args.variant),
+            "Generator v2": gen2_runs(args.variant),
+        }
         for title, runs in groups.items():
             print(f"\n{title}\n")
             if args.summary:
@@ -258,7 +275,7 @@ def main(argv: list[str] | None = None) -> None:
                           f"aug={r.aug}")  # fmt: skip
         return
     if not args.targets:
-        ap.error("name exp1, exp2 or a run (see --list)")
+        ap.error("name exp1, exp2, gen2 or a run (see --list)")
 
     args.device = args.device or default_device()
     runs = select(args.targets, args.variant, args.size)

@@ -25,6 +25,17 @@ def test_exp1_reuses_the_exp2_run_for_full_augmentation():
     assert [r.aug for r in rx.exp1_runs("corner_aabb")] == ["none", "basic", "full"]
 
 
+def test_gen2_trains_on_its_own_data_and_leaves_exp1_exp2_on_v1():
+    (run,) = rx.select(["gen2"], "corner_aabb")
+    assert run.name == "gen2-corner_aabb" and run.gen == "v2"
+    assert run.data_key == "v2-corner_aabb-aug_full"
+    assert rx.synth_dir(run.aug, run.gen).name == "v2-aug_full"
+    # the existing experiments keep their v1 data (and the hub's already generated folders)
+    assert {r.gen for r in rx.select(["exp2", "exp1"], "corner_aabb")} == {"v1"}
+    assert rx.Run("exp2-corner_aabb", "corner_aabb").data_key == "v1-corner_aabb-aug_full"
+    assert rx.synth_dir("full").name == "v1-aug_full"
+
+
 def test_unknown_run_is_rejected():
     with pytest.raises(SystemExit):
         rx.select(["exp3"], "corner_obb")
