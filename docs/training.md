@@ -44,9 +44,17 @@ git clone https://github.com/Noah-Rod/cvai.git && cd cvai
 python -m venv --system-site-packages .venv   # reuses the hub's PyTorch if it has one
 source .venv/bin/activate
 pip install -e ".[inference]"
+pip uninstall -y opencv-python                # the hub has no libGL, see below
+pip install --force-reinstall --no-deps opencv-python-headless
 nvidia-smi                                    # which GPU, how much memory is free
-python -c "import torch; print(torch.cuda.is_available())"   # must print True
+python -c "import cv2, torch; print(cv2.__version__, torch.cuda.is_available())"   # must end in True
 ```
+
+The hub has no system graphics libraries, so the regular `opencv-python` (pulled in by our
+extras and by Ultralytics) fails with `ImportError: libGL.so.1: cannot open shared object
+file`. The headless build is the same OpenCV without the GUI parts, which training doesn't use.
+Repeat the two OpenCV lines whenever `pip install` runs again, since it can bring the regular
+build back.
 
 If the repository is private, clone with a GitHub personal access token (read-only) as the
 password. Later sessions: `cd cvai && source .venv/bin/activate && git pull`.
