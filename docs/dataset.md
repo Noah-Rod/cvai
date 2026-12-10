@@ -93,6 +93,18 @@ Each image has 3–12 cards (`--min-cards/--max-cards`) fanned around a pivot, a
 rotation, perspective, a thumb, and photometric augmentation (`--aug none|basic|full`).
 `--seed` makes it reproducible; `--workers` parallelises it (default: all cores but one).
 
+`--gen` picks the generator version (default `v2`), so an experiment keeps the data it
+started with:
+
+| Version | What changed | Used by |
+|---|---|---|
+| `v1` | fan always fully inside the image, card height 0.35–0.8 of the short side | exp1, exp2 |
+| `v2` | also small cards (from 0.2), close-ups (20 %: big cards, the fan runs past the edge), glare on the cards (35 % of `--aug full`) | `gen2` |
+
+v2 came after the first real test photos: most misses were cards washed out by glare and a
+close-up. Because those photos motivated it, say so when reporting `gen2` results.
+`--gen v1` reproduces the v1 images exactly.
+
 Every card in `annotations.jsonl` has:
 
 | Field | Meaning |

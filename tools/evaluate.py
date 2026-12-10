@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from jass_cv.cards import CLASS_NAMES  # noqa: E402
 from jass_cv.detector import YoloDetector  # noqa: E402
-from jass_cv.hand import score_hand, select_hand  # noqa: E402
+from jass_cv.hand import detection_conf, score_hand, select_hand  # noqa: E402
 
 
 def read_hands(path: Path) -> dict[str, set[str]]:
@@ -52,7 +52,7 @@ def main() -> None:
     ap.add_argument(
         "--known-count",
         action="store_true",
-        help="tell the model how many cards the hand has (keep the N best)",
+        help="tell the model how many cards the hand has (low confidence, keep the N best)",
     )
     ap.add_argument("--out", type=Path, default=ROOT / "runs" / "eval")
     args = ap.parse_args()
@@ -64,9 +64,8 @@ def main() -> None:
     per_image = []
     for file, truth in hands.items():
         image = ImageOps.exif_transpose(Image.open(args.images / file)).convert("RGB")
-        dets = select_hand(
-            detector.predict(image, args.conf, args.iou), len(truth) if args.known_count else None
-        )
+        n = len(truth) if args.known_count else None
+        dets = select_hand(detector.predict(image, detection_conf(args.conf, n), args.iou), n)
         pred = {d.label for d in dets}
         s = score_hand(pred, truth)
         tp, fp, fn, exact = tp + s.tp, fp + s.fp, fn + s.fn, exact + s.exact

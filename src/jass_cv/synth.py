@@ -37,7 +37,12 @@ class SynthConfig:
     size: tuple[int, int] = (1024, 768)  # long side, short side; orientation is random
     min_cards: int = 3
     max_cards: int = 12
-    card_height: tuple[float, float] = (0.35, 0.8)  # card height / image short side
+    card_height: tuple[float, float] = (0.2, 0.8)  # card height / image short side
+    # close-up: big cards, the fan may run past the image edges (real photos do both)
+    closeup_prob: float = 0.2
+    closeup_card_height: tuple[float, float] = (0.55, 0.9)
+    closeup_overflow: tuple[float, float] = (0.03, 0.15)  # share of the fan outside, per side
+    glare_prob: float = 0.35  # aug full only: glossy highlight that washes out some cards
     spread_deg: tuple[float, float] = (5.0, 16.0)  # angle between neighbouring cards
     max_fan_deg: float = 120.0  # first to last card, so big hands don't fan into a circle
     pivot_depth: tuple[float, float] = (0.8, 1.3)  # pivot below card top, in card heights
@@ -45,6 +50,15 @@ class SynthConfig:
     perspective: float = 0.10  # corner jitter of the global homography, fraction of size
     thumb_prob: float = 0.85
     aug: str = "full"  # none | basic | full   (ablation knob for experiment 1)
+
+
+# Generator versions, so an experiment keeps the data it started with. v1: the first
+# experiments (fan always inside the image, no glare). v2: after the first real test photos
+# showed misses from glare and close-ups. `--gen v1` reproduces the v1 images exactly.
+GENERATORS = {
+    "v1": {"card_height": (0.35, 0.8), "closeup_prob": 0.0, "glare_prob": 0.0},
+    "v2": {},
+}
 
 
 # ---------------------------------------------------------------------------- assets
@@ -158,6 +172,24 @@ def _s(f: float) -> np.ndarray:
     return np.diag([f, f, 1.0])
 
 
+def _shift(img: np.ndarray, d: int) -> np.ndarray:
+    """Move down and right by d pixels, filling with 0 (np.roll would wrap the shadow of a
+    card cut off at the image edge round to the opposite side as a dark line)."""
+    out = np.zeros_like(img)
+    out[d:, d:] = img[: img.shape[0] - d, : img.shape[1] - d]
+    return out
+
+
+def _area(pts: np.ndarray, pixels: int, w: int, h: int) -> int:
+    """Area of a card or corner: its pixel count, or its full polygon if it runs off the image.
+
+    A close-up can cut cards off at the edge; measuring against the whole polygon keeps a
+    half cut-off corner from counting as fully visible.
+    """
+    inside = pts.min() >= 0 and pts[:, 0].max() <= w and pts[:, 1].max() <= h
+    return max(1, pixels if inside else int(cv2.contourArea(np.float32(pts))))
+
+
 def _roi(pts: np.ndarray, w: int, h: int, pad: int) -> tuple[int, int, int, int]:
     x0, y0 = np.floor(pts.min(0)).astype(int) - pad
     x1, y1 = np.ceil(pts.max(0)).astype(int) + pad
@@ -227,7 +259,9 @@ class HandGenerator:
 
         pts = np.concatenate([transform(face_rect(), m) for m in fan])
         center = (pts.min(0) + pts.max(0)) / 2
-        card_h = self.u(cfg.card_height) * min(w, h)
+        # draw only when enabled, so --gen v1 reproduces the v1 images exactly
+        closeup = cfg.closeup_prob > 0 and self.rng.random() < cfg.closeup_prob
+        card_h = self.u(cfg.closeup_card_height if closeup else cfg.card_height) * min(w, h)
         sim = _t(w / 2, h / 2) @ _r(self.u(cfg.rotation_deg)) @ _s(card_h / FACE_H) @ _t(*-center)
 
         jitter = self.rng.uniform(-cfg.perspective, cfg.perspective, (4, 2)) * [w, h]
@@ -235,9 +269,12 @@ class HandGenerator:
         persp = cv2.getPerspectiveTransform(img_rect, np.float32(img_rect + jitter))
         hs = [persp @ sim @ m for m in fan]
 
-        # fit the whole fan inside the image at a random position
+        # fit the fan inside the image at a random position; a close-up only has to fit its
+        # inner part, so up to `overflow` of the fan's width/height runs past each edge
         pts = np.concatenate([transform(face_rect(), m) for m in hs])
         lo, hi = pts.min(0), pts.max(0)
+        overflow = self.u(cfg.closeup_overflow) if closeup else 0.0
+        lo, hi = lo + overflow * (hi - lo), hi - overflow * (hi - lo)
         f = min(1.0, 0.96 * w / (hi[0] - lo[0]), 0.96 * h / (hi[1] - lo[1]))
         lo, hi = lo * f, hi * f
         tx = self.rng.uniform(-lo[0], w - hi[0]) if w - hi[0] > -lo[0] else -lo[0]
@@ -288,7 +325,34 @@ class HandGenerator:
         idmap[mask > 0.5] = 0
 
     # -- photometric augmentation --------------------------------------------------
-    def photometric(self, img: np.ndarray) -> np.ndarray:
+    def glare(self, f: np.ndarray, cards: np.ndarray) -> np.ndarray:
+        """Glossy highlight on the cards: a soft, elongated, slightly mottled white sheen.
+
+        Real photos under a ceiling lamp wash out the cards near the thumb (low contrast,
+        almost white), which hid most misses on the first real test set.
+        """
+        ys, xs = np.nonzero(cards)
+        if len(xs) == 0:
+            return f
+        h, w = cards.shape
+        i = self.rng.integers(len(xs))
+        cx, cy = float(xs[i]), float(ys[i])
+        size = min(w, h)
+        sx, sy = size * self.u((0.08, 0.3)), size * self.u((0.04, 0.15))  # elongated
+        a = self.u((0, math.pi))
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        u = (xx - cx) * math.cos(a) + (yy - cy) * math.sin(a)
+        v = -(xx - cx) * math.sin(a) + (yy - cy) * math.cos(a)
+        blob = np.exp(-0.5 * ((u / sx) ** 2 + (v / sy) ** 2))
+        mottle = cv2.GaussianBlur(self.rng.normal(0, 1, (h, w)).astype(np.float32), (0, 0), 6)
+        mottle = 1 + 0.08 * mottle / (mottle.std() + 1e-6)  # faint unevenness, not glitter
+        soft = cv2.GaussianBlur(cards.astype(np.float32), (0, 0), 1.5)
+        alpha = np.clip(self.u((0.4, 0.85)) * blob * mottle * soft, 0, 0.9)[..., None]
+        white = self.u((235, 255)) * self.rng.uniform(0.97, 1.0, 3)  # slightly tinted lamp
+        return f * (1 - alpha) + white * alpha
+
+    def photometric(self, img: np.ndarray, cards: np.ndarray | None = None) -> np.ndarray:
+        """`cards`: mask of visible card pixels, where glare can appear."""
         level = self.cfg.aug
         if level == "none":
             return img
@@ -297,6 +361,9 @@ class HandGenerator:
         f *= self.rng.uniform(0.9, 1.1, 3)  # white balance
         if level == "full":
             h, w = f.shape[:2]
+            glare = self.cfg.glare_prob > 0 and self.rng.random() < self.cfg.glare_prob
+            if cards is not None and glare:
+                f = self.glare(f, cards)
             temp = self.u((-0.12, 0.12))  # colour temperature
             f[..., 0] *= 1 - temp
             f[..., 2] *= 1 + temp
@@ -341,12 +408,12 @@ class HandGenerator:
             roi = canvas[y0:y1, x0:x1]
             if cfg.aug == "full":  # soft drop shadow of this card onto what's below
                 shadow = cv2.GaussianBlur(mask, (0, 0), card_h * 0.02)
-                shadow = np.roll(shadow, (int(card_h * 0.01), int(card_h * 0.01)), (0, 1))
+                shadow = _shift(shadow, int(card_h * 0.01))
                 roi[:] = (roi * (1 - 0.35 * shadow[..., None])).astype(np.uint8)
             face = cv2.warpPerspective(self.faces[int(cid)], local, size, flags=cv2.INTER_LINEAR)
             roi[:] = (roi * (1 - mask[..., None]) + face * mask[..., None]).astype(np.uint8)
             idmap[y0:y1, x0:x1][mask > 0.5] = k
-            full_area.append(max(1, int((mask > 0.5).sum())))
+            full_area.append(_area(transform(face_rect(), hm), int((mask > 0.5).sum()), w, h))
             rois.append((x0, y0, x1, y1))
 
         quads = [transform(face_rect(), hm) for hm in hs]
@@ -360,7 +427,7 @@ class HandGenerator:
             visible = idmap[y0:y1, x0:x1] == k
             corner_mask = np.zeros(visible.shape, np.uint8)
             cv2.fillConvexPoly(corner_mask, np.round(corner - [x0, y0]).astype(np.int32), 1)
-            corner_area = max(1, int(corner_mask.sum()))
+            corner_area = _area(corner, int(corner_mask.sum()), w, h)
             ys, xs = np.nonzero(visible)
             card = CARDS[int(cid)]
             cards.append(
@@ -386,7 +453,7 @@ class HandGenerator:
                     ),
                 }
             )
-        return self.photometric(canvas), cards
+        return self.photometric(canvas, idmap > 0), cards
 
 
 # ---------------------------------------------------------------------------- CLI
@@ -469,6 +536,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     ap.add_argument("--placeholder-cards", action="store_true", help="use fake card faces")
     ap.add_argument("--aug", choices=["none", "basic", "full"], default="full")
+    ap.add_argument("--gen", choices=sorted(GENERATORS), default="v2", help="generator version")
     ap.add_argument("--min-cards", type=int, default=3)
     ap.add_argument("--max-cards", type=int, default=12)
     ap.add_argument("--no-thumb", action="store_true")
@@ -476,6 +544,7 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     cfg = SynthConfig(
+        **GENERATORS[args.gen],
         aug=args.aug,
         min_cards=args.min_cards,
         max_cards=args.max_cards,

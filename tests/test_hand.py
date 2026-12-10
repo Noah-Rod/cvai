@@ -1,5 +1,12 @@
 from jass_cv.detector import make_detection
-from jass_cv.hand import diff_hands, score_hand, select_hand, sort_cards
+from jass_cv.hand import (
+    KNOWN_COUNT_CONF,
+    detection_conf,
+    diff_hands,
+    score_hand,
+    select_hand,
+    sort_cards,
+)
 
 
 def test_select_hand_dedupes_and_limits():
@@ -11,6 +18,13 @@ def test_select_hand_dedupes_and_limits():
     ]
     assert [(d.class_id, d.confidence) for d in select_hand(dets)] == [(0, 0.9), (1, 0.7), (2, 0.3)]
     assert [d.class_id for d in select_hand(dets, max_cards=2)] == [0, 1]
+
+
+def test_known_hand_size_detects_with_a_low_threshold():
+    # unknown size: the threshold as given; known size: low, so top-N can recover weak cards
+    assert detection_conf(0.25, None) == 0.25
+    assert detection_conf(0.25, 9) == KNOWN_COUNT_CONF < 0.25
+    assert detection_conf(0.01, 9) == 0.01  # never raised
 
 
 def test_sort_cards_by_suit_then_rank():

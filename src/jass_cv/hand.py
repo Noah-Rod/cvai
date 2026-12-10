@@ -9,6 +9,16 @@ from jass_cv.cards import RANKS, SUITS, card_by_label
 from jass_cv.detector import dedupe_by_card
 from jass_cv.schemas import Detection
 
+# With a known hand size, detect with a low confidence and keep the N best (select_hand).
+# A normal threshold (0.25) can only drop cards, never bring back one it already cut, so the
+# known count could not help with missed cards. Set on principle, not tuned on the test photos.
+KNOWN_COUNT_CONF = 0.05
+
+
+def detection_conf(conf: float, max_cards: int | None) -> float:
+    """Confidence threshold for the detector: lower when the number of cards is known."""
+    return min(conf, KNOWN_COUNT_CONF) if max_cards else conf
+
 
 def select_hand(detections: list[Detection], max_cards: int | None = None) -> list[Detection]:
     """One box per card (a deck has no duplicates); if the hand size is known, keep the top N."""

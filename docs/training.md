@@ -82,6 +82,20 @@ The two experiments share data: exp2 trains the four box variants on the same sy
 hands, and exp1's "aug full" run *is* the exp2 run of that variant, so it isn't trained twice.
 Single runs also work: `python tools/run_experiments.py exp2-corner_obb`.
 
+**Generator v2.** exp1 and exp2 use generator v1. `gen2` trains one variant on generator v2
+(glare, close-ups, smaller cards; see [dataset.md](dataset.md#2-synthetic-hands)) into its
+own data folder (`data/synth/v2-aug_full`) and run (`gen2-<variant>`), to compare with that
+variant's exp2 run:
+
+```bash
+nohup python tools/run_experiments.py gen2 --variant corner_aabb > gen2.log 2>&1 &
+```
+
+**Known card count.** With `--known-count`, evaluation detects with a low confidence (0.05)
+and keeps the N best, so it can bring back weak cards instead of only dropping extra ones.
+Evaluations from before this change are skipped as done: delete `runs/eval/*-known.json` and
+run the same command again to redo them.
+
 **Model size.** Runs use YOLO11n by default. `--size s` (YOLO11s, ~3x the parameters, often
 better on small details such as the index digit) trains the same run as
 `<run>-yolo11s` on the same exported data; `--summary` lists it under the n run. A cheap
