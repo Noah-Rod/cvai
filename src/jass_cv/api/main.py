@@ -22,7 +22,7 @@ from jass_cv.cards import CARDS
 from jass_cv.config import get_settings
 from jass_cv.detector import Detector, load_detector
 from jass_cv.drawing import draw_detections
-from jass_cv.hand import HandDiff, diff_hands, select_hand, sort_cards
+from jass_cv.hand import HandDiff, detection_conf, diff_hands, select_hand, sort_cards
 from jass_cv.schemas import Detection, HandDiffRequest, HealthResponse, PredictionResponse
 
 logging.basicConfig(level=logging.INFO)
@@ -74,7 +74,7 @@ async def _predict(
     detections = await run_in_threadpool(
         detector.predict,
         image,
-        conf if conf is not None else settings.conf_threshold,
+        detection_conf(conf if conf is not None else settings.conf_threshold, max_cards),
         iou if iou is not None else settings.iou_threshold,
     )
     elapsed_ms = (time.perf_counter() - start) * 1000
