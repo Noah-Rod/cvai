@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     sheet = contact_sheet(*[[load(p) for p in groups[g][: args.n]] for g in ("real", "synth")])
     cv2.imwrite(str(args.out / "sheet.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
     print(text)
-    print(f"→ {args.out / 'sheet.jpg'}, {args.out / 'report.md'}")
+    print(f"-> {args.out / 'sheet.jpg'}, {args.out / 'report.md'}")
 
 
 if __name__ == "__main__":

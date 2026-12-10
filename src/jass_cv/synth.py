@@ -488,7 +488,7 @@ def main(argv: list[str] | None = None) -> None:
     meta = {"config": asdict(cfg), "args": {k: str(v) for k, v in vars(args).items()}}
     (args.out / "config.json").write_text(json.dumps(meta, indent=2))
     generate(args.out, args.n, args.val, gen_args, seed=args.seed, workers=args.workers)
-    print(f"done → {args.out}")
+    print(f"done -> {args.out}")
 
 
 if __name__ == "__main__":

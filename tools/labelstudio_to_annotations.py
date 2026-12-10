@@ -190,12 +190,12 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Valid: {len(records)} images, {n_card} cards; skipped {len(skipped)} tasks")
         return
     write(records, args.out)
-    print(f"{len(records)} images, {n_card} cards → {args.out / 'annotations.jsonl'}")
+    print(f"{len(records)} images, {n_card} cards -> {args.out / 'annotations.jsonl'}")
     if args.preview:
         args.preview.mkdir(parents=True, exist_ok=True)
         for src, record in records:
             draw_preview(src, record).save(args.preview / f"{src.stem}.jpg", quality=85)
-        print(f"previews → {args.preview}")
+        print(f"previews -> {args.preview}")
 
 
 if __name__ == "__main__":

@@ -86,7 +86,7 @@ class YoloDetector:
                 f"{self.name} has {len(names)} classes, expected {len(CARDS)} Jass cards"
             )
         if names != {c.class_id: c.label for c in CARDS}:
-            log.warning("Model class names differ from jass_cv.cards — labels may be wrong")
+            log.warning("Model class names differ from jass_cv.cards - labels may be wrong")
 
     def predict(self, image: Image.Image, conf: float, iou: float) -> list[Detection]:
         result = self.model.predict(
@@ -117,5 +117,5 @@ def load_detector(settings: Settings) -> Detector:
         return YoloDetector(settings.model_path, settings.device, settings.img_size)
     if backend == "yolo":
         raise FileNotFoundError(f"Model weights not found: {settings.model_path}")
-    log.warning("No weights at %s — falling back to DummyDetector", settings.model_path)
+    log.warning("No weights at %s - falling back to DummyDetector", settings.model_path)
     return DummyDetector()

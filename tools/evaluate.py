@@ -75,7 +75,7 @@ def main() -> None:
             per_card_hit[card] += card in pred
         missed, extra = truth - pred, pred - truth
         if len(missed) == 1 and len(extra) == 1:  # one swap → very likely a confusion
-            confusions[f"{next(iter(missed))} → {next(iter(extra))}"] += 1
+            confusions[f"{next(iter(missed))} -> {next(iter(extra))}"] += 1
         per_image.append({"file": file, "missed": sorted(missed), "extra": sorted(extra)})
 
     precision = tp / max(tp + fp, 1)
@@ -99,8 +99,8 @@ def main() -> None:
     out.write_text(json.dumps(result, indent=2))
     for key in ("card_precision", "card_recall", "card_f1", "exact_hand_accuracy"):
         print(f"{key:22s} {result[key]:.3f}")
-    print("likely confusions:", result["likely_confusions"] or "–")
-    print(f"→ {out}")
+    print("likely confusions:", result["likely_confusions"] or "-")
+    print(f"-> {out}")
 
 
 if __name__ == "__main__":

@@ -76,7 +76,7 @@ def main() -> None:
     dest = ROOT / "models" / f"{args.name}.pt"
     dest.parent.mkdir(exist_ok=True)
     shutil.copy(best, dest)
-    print(f"Best weights → {dest}   (plots and metrics: runs/{args.name}/)")
+    print(f"Best weights -> {dest}   (plots and metrics: runs/{args.name}/)")
 
     if args.export:
         print(f"Exported {YOLO(dest).export(format=args.export, imgsz=args.imgsz)}")

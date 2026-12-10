@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> None:
         splits["test"] = args.test
     yaml_path = export(args.out, args.variant, splits, args.min_visible, args.min_corner_visible)
     print(json.loads((args.out / "export.json").read_text())["stats"])
-    print(f"→ {yaml_path}")
+    print(f"-> {yaml_path}")
 
 
 if __name__ == "__main__":
