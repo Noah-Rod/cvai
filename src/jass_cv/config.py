@@ -12,12 +12,13 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="JASS_", env_file=".env", extra="ignore")
 
-    model_backend: Literal["auto", "yolo", "dummy"] = "auto"
+    model_backend: Literal["auto", "template", "yolo", "dummy"] = "template"
     model_path: Path = Path("models/best.pt")
+    template_dir: Path = Path("data/cards")
     device: str = "cpu"
-    conf_threshold: float = 0.25
     iou_threshold: float = 0.45
-    img_size: int = 640
+    # Keep classifier inference aligned with the 224px training and validation resolution.
+    img_size: int = 224
     max_upload_mb: int = 10
     api_url: str = "http://localhost:8000"
 

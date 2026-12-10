@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -20,10 +20,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from jass_cv import __version__
 from jass_cv.cards import CARDS
 from jass_cv.config import get_settings
-from jass_cv.detector import Detector, load_detector
-from jass_cv.drawing import draw_detections
-from jass_cv.hand import HandDiff, diff_hands, select_hand, sort_cards
-from jass_cv.schemas import Detection, HandDiffRequest, HealthResponse, PredictionResponse
+from jass_cv.detector import CardNotFoundError, Detector, load_detector
+from jass_cv.hand import HandDiff, diff_hands
+from jass_cv.schemas import CardPrediction, HandDiffRequest, HealthResponse, PredictionResponse
 
 logging.basicConfig(level=logging.INFO)
 
@@ -39,14 +38,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Jass Card Detection API", version=__version__, lifespan=lifespan)
 
-Conf = Annotated[float | None, Query(ge=0, le=1, description="Confidence threshold")]
-Iou = Annotated[float | None, Query(ge=0, le=1, description="NMS IoU threshold")]
-Dedupe = Annotated[bool, Query(description="Keep only the best box per card (deck has no dupes)")]
-MaxCards = Annotated[
-    int | None, Query(ge=1, le=36, description="Cards in the hand, if known: keep the N best")
-]
-
-
 async def _read_image(file: UploadFile, max_mb: int) -> Image.Image:
     data = await file.read()
     if len(data) > max_mb * 1024 * 1024:
@@ -60,27 +51,18 @@ async def _read_image(file: UploadFile, max_mb: int) -> Image.Image:
 
 
 async def _predict(
-    request: Request,
-    file: UploadFile,
-    conf: float | None,
-    iou: float | None,
-    dedupe: bool,
-    max_cards: int | None,
-) -> tuple[Image.Image, list[Detection], float]:
+    request: Request, file: UploadFile
+) -> tuple[Image.Image, tuple[str, float], float]:
     settings = request.app.state.settings
     detector: Detector = request.app.state.detector
     image = await _read_image(file, settings.max_upload_mb)
     start = time.perf_counter()
-    detections = await run_in_threadpool(
-        detector.predict,
-        image,
-        conf if conf is not None else settings.conf_threshold,
-        iou if iou is not None else settings.iou_threshold,
-    )
+    try:
+        prediction = await run_in_threadpool(detector.predict, image)
+    except CardNotFoundError as e:
+        raise HTTPException(422, str(e)) from e
     elapsed_ms = (time.perf_counter() - start) * 1000
-    if dedupe or max_cards:
-        detections = select_hand(detections, max_cards)
-    return image, detections, elapsed_ms
+    return image, prediction, elapsed_ms
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -108,23 +90,26 @@ def classes() -> list[dict]:
     ]
 
 
-@app.post("/predict", response_model=PredictionResponse)
+@app.post("/predict", response_model=PredictionResponse, response_model_exclude_none=True)
 async def predict(
     request: Request,
     file: Annotated[UploadFile, File(description="Image (jpg/png/...)")],
-    conf: Conf = None,
-    iou: Iou = None,
-    dedupe: Dedupe = True,
-    max_cards: MaxCards = None,
 ) -> PredictionResponse:
-    image, detections, ms = await _predict(request, file, conf, iou, dedupe, max_cards)
+    image, (label, confidence), ms = await _predict(request, file)
+    card = next(c for c in CARDS if c.label == label)
+    score_type = getattr(request.app.state.detector, "score_type", "confidence")
+    score = round(confidence, 4)
+    card_prediction = CardPrediction(
+        card=card.label,
+        display_name=card.display_name,
+        **{score_type: score},
+    )
     return PredictionResponse(
         model=request.app.state.detector.name,
         image_width=image.width,
         image_height=image.height,
         inference_ms=round(ms, 1),
-        detections=detections,
-        cards=sort_cards(d.label for d in detections),
+        prediction=card_prediction,
     )
 
 
@@ -134,14 +119,18 @@ async def predict(
 async def predict_annotated(
     request: Request,
     file: Annotated[UploadFile, File()],
-    conf: Conf = None,
-    iou: Iou = None,
-    dedupe: Dedupe = True,
-    max_cards: MaxCards = None,
 ) -> Response:
-    image, detections, _ = await _predict(request, file, conf, iou, dedupe, max_cards)
+    image, (label, confidence), _ = await _predict(request, file)
+    card = next(c for c in CARDS if c.label == label)
+    from PIL import ImageDraw
+
+    score_type = getattr(request.app.state.detector, "score_type", "confidence")
+    score_label = "Similarity" if score_type == "similarity" else "Confidence"
+    ImageDraw.Draw(image).text(
+        (12, 12), f"{card.display_name} {score_label.lower()} {confidence:.1%}", fill="red"
+    )
     buf = io.BytesIO()
-    draw_detections(image, detections).save(buf, format="JPEG", quality=90)
+    image.save(buf, format="JPEG", quality=90)
     return Response(buf.getvalue(), media_type="image/jpeg")
 
 

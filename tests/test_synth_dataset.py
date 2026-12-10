@@ -1,5 +1,7 @@
 import json
+from collections import Counter
 
+import cv2
 import numpy as np
 import pytest
 
@@ -12,7 +14,7 @@ from jass_cv.synth import SynthConfig, generate, load_faces
 def synth_dir(tmp_path_factory):
     out = tmp_path_factory.mktemp("synth")
     gen_args = (load_faces(None, placeholder=True), SynthConfig(size=(320, 240)), [], [])
-    generate(out, n=6, val_fraction=0.34, gen_args=gen_args, seed=1)
+    generate(out, n=9, val_fraction=1 / 3, gen_args=gen_args, seed=1)
     return out
 
 
@@ -26,23 +28,51 @@ def test_output_independent_of_workers(tmp_path):
 
 
 def test_generator_writes_consistent_annotations(synth_dir):
-    records = list(read_annotations(synth_dir / "train")) + list(
-        read_annotations(synth_dir / "val")
-    )
-    assert len(records) == 6
-    for r in records:
-        assert (synth_dir / "train" / r["file"]).exists() or (
-            synth_dir / "val" / r["file"]
-        ).exists()
-        assert 3 <= len(r["cards"]) <= 12
+    by_split = {
+        split: list(read_annotations(synth_dir / split)) for split in ("train", "val")
+    }
+    records = [(split, record) for split, rows in by_split.items() for record in rows]
+    assert len(records) == 9
+    assert {r["scene_type"] for _, r in records} == {"single", "table_spread", "hand_fan"}
+    for split_records in by_split.values():
+        scene_counts = Counter(r["scene_type"] for r in split_records)
+        assert max(scene_counts.values()) - min(scene_counts.values()) <= 1
+
+    for split, r in records:
+        assert (synth_dir / split / r["file"]).exists()
+        if r["scene_type"] == "single":
+            assert len(r["cards"]) == 1
+        elif r["scene_type"] == "table_spread":
+            assert 2 <= len(r["cards"]) <= 8
+            assert all(c["visible"] > 0.95 for c in r["cards"])
+            quads = [np.asarray(c["quad"], dtype=np.float32) for c in r["cards"]]
+            for i, quad in enumerate(quads):
+                for other in quads[i + 1 :]:
+                    intersection, _ = cv2.intersectConvexConvex(quad, other)
+                    assert intersection < 1
+        else:
+            assert 3 <= len(r["cards"]) <= 12
         assert len({c["class_id"] for c in r["cards"]}) == len(r["cards"])  # no duplicate cards
         for c in r["cards"]:
             assert 0 <= c["visible"] <= 1 and 0 <= c["corner_visible"] <= 1
             quad = np.array(c["quad"])
             assert quad.shape == (4, 2)
             assert (quad >= -1).all() and (quad[:, 0] <= r["width"] + 1).all()
-        # the top card of the fan is drawn last, so most of it is visible
-        assert max(r["cards"], key=lambda c: c["layer"])["visible"] > 0.5
+        if r["scene_type"] == "hand_fan":
+            # The top card of the fan is drawn last, so most of it is visible.
+            assert max(r["cards"], key=lambda c: c["layer"])["visible"] > 0.5
+
+
+def test_single_scene_labels_are_evenly_balanced(tmp_path):
+    gen_args = (load_faces(None, placeholder=True), SynthConfig(size=(160, 120), aug="none"), [], [])
+    generate(
+        tmp_path / "balanced", n=108, val_fraction=0, gen_args=gen_args, seed=8,
+        scene_types=("single",),
+    )
+    records = list(read_annotations(tmp_path / "balanced" / "train"))
+    labels = Counter(record["cards"][0]["class_id"] for record in records)
+    assert len(labels) == 36
+    assert set(labels.values()) == {3}
 
 
 def test_corner_quad_derivable_from_card_quad(synth_dir):
@@ -60,7 +90,7 @@ def test_export_variants(synth_dir, tmp_path, variant):
     )
     assert "names:" in yaml_path.read_text()
     labels = list((tmp_path / variant / "labels" / "train").glob("*.txt"))
-    assert len(labels) == 4
+    assert len(labels) == 6
     n_values = 9 if variant.endswith("obb") else 5
     for f in labels:
         for line in f.read_text().splitlines():

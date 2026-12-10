@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from jass_cv.cards import CLASS_NAMES
 
@@ -27,13 +27,25 @@ class Detection(BaseModel):
     )
 
 
+class CardPrediction(BaseModel):
+    card: str
+    display_name: str
+    similarity: float | None = Field(default=None, ge=0, le=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _one_score(self):
+        if (self.similarity is None) == (self.confidence is None):
+            raise ValueError("provide exactly one of similarity or confidence")
+        return self
+
+
 class PredictionResponse(BaseModel):
     model: str = Field(description="Name of the model that produced the result ('dummy' = fake).")
     image_width: int
     image_height: int
     inference_ms: float
-    detections: list[Detection]
-    cards: list[str] = Field(description="Card labels in the hand, sorted by suit and rank.")
+    prediction: CardPrediction
 
 
 class HealthResponse(BaseModel):

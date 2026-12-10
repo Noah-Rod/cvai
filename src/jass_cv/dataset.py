@@ -2,7 +2,7 @@
 
 Annotations (synthetic and real) are JSONL, one image per line:
 
-  {"file": "images/x.jpg", "width": 1024, "height": 768,
+  {"file": "images/x.jpg", "width": 1024, "height": 768, "scene_type": "hand_fan",
    "cards": [{"class_id": 26, "label": "rosen_ass",
               "quad": [[x, y] × 4],          # card outline, TL TR BR BL as printed
               "corner_quad": [[x, y] × 4],   # rank/suit corner (derived from quad if missing)
@@ -18,9 +18,9 @@ Variants (experiment 2):
   corner_obb    rotated box around the rank/suit corner
 
   python -m jass_cv.dataset export --variant corner_obb \\
-      --train data/synth/v1/train --val data/synth/v1/val --out data/exports/v1-corner_obb
+      --train data/synth/v2-mixed/train --val data/synth/v2-mixed/val --out data/exports/v2-mixed-corner_obb
   # experiment 1: add real photos to training by repeating --train
-      --train data/synth/v1/train --train data/real/train
+      --train data/synth/v2-mixed/train --train data/real/train
 """
 
 from __future__ import annotations

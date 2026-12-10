@@ -1,4 +1,4 @@
-"""Synthetic generator: fanned Jass hands seen from the player's own point of view.
+"""Synthetic generator for single cards, table spreads, and fanned Jass hands.
 
 Every image gets exact labels for free: the full card outline (`quad`), the rank/suit
 corner (`corner_quad`), the visible part (`visible_bbox`) and how much of the card and of
@@ -8,7 +8,7 @@ for the different box variants we compare.
   # pipeline smoke test without real card photos
   python -m jass_cv.synth --out data/synth/smoke --n 50 --placeholder-cards
   # real run: needs data/cards/<label>.png (see tools/extract_cards.py)
-  python -m jass_cv.synth --out data/synth/v1 --n 3000 --aug full
+  python -m jass_cv.synth --out data/synth/v2-mixed --n 3000 --aug full
 
 Output:  <out>/{train,val}/images/*.jpg  and  <out>/{train,val}/annotations.jsonl
 """
@@ -30,6 +30,7 @@ from jass_cv.cards import CARDS, Card
 from jass_cv.geometry import FACE_H, FACE_W, corner_rect, face_rect, transform
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+SCENE_TYPES = ("single", "table_spread", "hand_fan")
 
 
 @dataclass
@@ -37,6 +38,8 @@ class SynthConfig:
     size: tuple[int, int] = (1024, 768)  # long side, short side; orientation is random
     min_cards: int = 3
     max_cards: int = 12
+    table_min_cards: int = 2
+    table_max_cards: int = 8
     card_height: tuple[float, float] = (0.45, 0.8)  # card height / image short side
     spread_deg: tuple[float, float] = (5.0, 13.0)  # angle between neighbouring cards
     pivot_depth: tuple[float, float] = (0.8, 1.3)  # pivot below card top, in card heights
@@ -207,6 +210,24 @@ class HandGenerator:
         img += self.rng.normal(0, 6, img.shape).astype(np.float32)
         return np.clip(cv2.GaussianBlur(img, (0, 0), 2), 0, 255).astype(np.uint8)
 
+    def table_background(self, w: int, h: int) -> np.ndarray:
+        """Use a real surface photo when available, otherwise synthesize felt or wood grain."""
+        if self.backgrounds:
+            return self.background(w, h)
+        if self.rng.random() < 0.5:
+            base = self.rng.integers([24, 48, 24], [72, 118, 74], dtype=np.uint8)
+            noise = self.rng.normal(0, 5, (h, w, 3)).astype(np.float32)
+            noise += self.rng.normal(0, 2, (h, 1, 1)).astype(np.float32)
+        else:
+            base = self.rng.integers([28, 58, 96], [70, 135, 190], dtype=np.uint8)
+            grain = self.rng.normal(0, 7, (1, w, 1)).astype(np.float32)
+            grain = cv2.resize(grain, (w, h), interpolation=cv2.INTER_CUBIC)
+            if grain.ndim == 2:  # OpenCV squeezes the singleton channel on resize.
+                grain = grain[..., None]
+            noise = grain + self.rng.normal(0, 3, (h, w, 3)).astype(np.float32)
+        surface = np.broadcast_to(base, (h, w, 3)).astype(np.float32) + noise
+        return np.clip(surface, 0, 255).astype(np.uint8)
+
     # -- layout -------------------------------------------------------------------
     def layout(self, n: int, w: int, h: int) -> tuple[list[np.ndarray], np.ndarray, float]:
         """Homographies face→image for n fanned cards (index 0 = left/bottom of the pile)."""
@@ -240,6 +261,58 @@ class HandGenerator:
         hs = [fit @ m for m in hs]
         pivot_img = transform(np.zeros((1, 2)), fit @ persp @ sim)[0]
         return hs, pivot_img, card_h * f
+
+    def spread_layout(self, n: int, w: int, h: int) -> tuple[list[np.ndarray], np.ndarray, float]:
+        """Place fully visible cards in jittered table cells without card overlap."""
+        cols = max(1, math.ceil(math.sqrt(n * w / h)))
+        rows = math.ceil(n / cols)
+        cell_w, cell_h = w / cols, h / rows
+        cells = [(row, col) for row in range(rows) for col in range(cols)]
+        self.rng.shuffle(cells)
+        transforms = []
+        max_card_h = 0.0
+
+        for row, col in cells[:n]:
+            angle = self.u((-18, 18))
+            radians = math.radians(angle)
+            cos_a, sin_a = abs(math.cos(radians)), abs(math.sin(radians))
+            extent_w = FACE_W * cos_a + FACE_H * sin_a
+            extent_h = FACE_W * sin_a + FACE_H * cos_a
+            scale = min(cell_w * 0.70 / extent_w, cell_h * 0.70 / extent_h)
+            scale *= self.u((0.82, 0.98))
+            card_w, card_h = FACE_W * scale, FACE_H * scale
+            center = np.array([
+                (col + 0.5) * cell_w + self.rng.uniform(-0.04, 0.04) * cell_w,
+                (row + 0.5) * cell_h + self.rng.uniform(-0.04, 0.04) * cell_h,
+            ])
+            corners = np.float32([
+                [-card_w / 2, -card_h / 2], [card_w / 2, -card_h / 2],
+                [card_w / 2, card_h / 2], [-card_w / 2, card_h / 2],
+            ])
+            rotation = np.array([
+                [math.cos(radians), -math.sin(radians)],
+                [math.sin(radians), math.cos(radians)],
+            ])
+            corners = corners @ rotation.T + center
+            corners += self.rng.uniform(-0.012, 0.012, corners.shape) * [card_w, card_h]
+            transforms.append(cv2.getPerspectiveTransform(face_rect(), corners.astype(np.float32)))
+            max_card_h = max(max_card_h, card_h)
+
+        jitter = min(self.cfg.perspective, 0.035)
+        img_rect = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+        warped_rect = img_rect + self.rng.uniform(-jitter, jitter, (4, 2)) * [w, h]
+        perspective = cv2.getPerspectiveTransform(img_rect, warped_rect.astype(np.float32))
+        transforms = [perspective @ matrix for matrix in transforms]
+        points = np.concatenate([transform(face_rect(), matrix) for matrix in transforms])
+        low, high = points.min(axis=0), points.max(axis=0)
+        fit_scale = min(1.0, 0.96 * w / max(high[0] - low[0], 1),
+                        0.96 * h / max(high[1] - low[1], 1))
+        low, high = low * fit_scale, high * fit_scale
+        tx = self.rng.uniform(-low[0], w - high[0]) if w - high[0] > -low[0] else -low[0]
+        ty = self.rng.uniform(-low[1], h - high[1]) if h - high[1] > -low[1] else -low[1]
+        fit = _t(tx, ty) @ _s(fit_scale)
+        transforms = [fit @ matrix for matrix in transforms]
+        return transforms, np.array([w / 2, h / 2]), max_card_h * fit_scale
 
     # -- occluder (thumb / hand) ------------------------------------------------
     def occluder(self, canvas, idmap, pivot, quads, card_h) -> None:
@@ -312,16 +385,32 @@ class HandGenerator:
         return np.clip(f, 0, 255).astype(np.uint8)
 
     # -- one sample -------------------------------------------------------------
-    def sample(self) -> tuple[np.ndarray, list[dict]]:
+    def sample(
+        self, scene_type: str = "hand_fan", single_card_id: int | None = None
+    ) -> tuple[np.ndarray, list[dict]]:
         cfg = self.cfg
+        if scene_type not in SCENE_TYPES:
+            raise ValueError(f"unknown scene type: {scene_type}")
         long, short = cfg.size
         w, h = (long, short) if self.rng.random() < 0.5 else (short, long)
-        n = int(self.rng.integers(cfg.min_cards, cfg.max_cards + 1))
-        ids = self.rng.choice(len(CARDS), n, replace=False)
+        if scene_type == "single":
+            n = 1
+            class_id = int(single_card_id) if single_card_id is not None else int(self.rng.integers(len(CARDS)))
+            if not 0 <= class_id < len(CARDS):
+                raise ValueError(f"invalid single-card class id: {class_id}")
+            ids = np.asarray([class_id])
+            hs, pivot, card_h = self.layout(n, w, h)
+        elif scene_type == "table_spread":
+            n = int(self.rng.integers(cfg.table_min_cards, cfg.table_max_cards + 1))
+            ids = self.rng.choice(len(CARDS), n, replace=False)
+            hs, pivot, card_h = self.spread_layout(n, w, h)
+        else:
+            n = int(self.rng.integers(cfg.min_cards, cfg.max_cards + 1))
+            ids = self.rng.choice(len(CARDS), n, replace=False)
+            hs, pivot, card_h = self.layout(n, w, h)
 
-        canvas = self.background(w, h)
+        canvas = self.table_background(w, h) if scene_type != "hand_fan" else self.background(w, h)
         idmap = np.zeros((h, w), np.int16)
-        hs, pivot, card_h = self.layout(n, w, h)
         full_area, rois = [], []
         pad = int(card_h * 0.05) + 2
         for k, (cid, hm) in enumerate(zip(ids, hs, strict=True), start=1):
@@ -342,7 +431,7 @@ class HandGenerator:
             rois.append((x0, y0, x1, y1))
 
         quads = [transform(face_rect(), hm) for hm in hs]
-        if self.rng.random() < cfg.thumb_prob:
+        if scene_type == "hand_fan" and self.rng.random() < cfg.thumb_prob:
             self.occluder(canvas, idmap, pivot, quads, card_h)
 
         cards = []
@@ -394,12 +483,12 @@ def _init_worker(args: tuple, out: Path) -> None:
     _WORKER.out = out
 
 
-def _render(job: tuple[int, int, str]) -> tuple[str, dict]:
+def _render(job: tuple[int, int, str, str, int | None]) -> tuple[str, dict]:
     """Render one image. Seeded per image, so the output doesn't depend on --workers."""
-    seed, index, split = job
+    seed, index, split, scene_type, single_card_id = job
     gen = _WORKER
     gen.rng = np.random.default_rng([seed, index])
-    img, cards = gen.sample()
+    img, cards = gen.sample(scene_type, single_card_id=single_card_id)
     name = f"{split}_{index:06d}.jpg"
     q = int(gen.rng.integers(70, 95)) if gen.cfg.aug == "full" else 95
     cv2.imwrite(str(gen.out / split / "images" / name), img, [cv2.IMWRITE_JPEG_QUALITY, q])
@@ -407,18 +496,49 @@ def _render(job: tuple[int, int, str]) -> tuple[str, dict]:
         "file": f"images/{name}",
         "width": img.shape[1],
         "height": img.shape[0],
+        "scene_type": scene_type,
         "cards": cards,
     }
     return split, record
 
 
 def generate(
-    out: Path, n: int, val_fraction: float, gen_args: tuple, seed: int = 0, workers: int = 1
+    out: Path,
+    n: int,
+    val_fraction: float,
+    gen_args: tuple,
+    seed: int = 0,
+    workers: int = 1,
+    scene_types: tuple[str, ...] = SCENE_TYPES,
 ) -> None:
     """gen_args = (faces, cfg, backgrounds, hands) for HandGenerator."""
+    if n < 1:
+        raise ValueError("n must be at least 1")
+    if not 0 <= val_fraction < 1:
+        raise ValueError("val_fraction must be in [0, 1)")
+    if not scene_types or any(scene not in SCENE_TYPES for scene in scene_types):
+        raise ValueError(f"scene_types must be selected from {SCENE_TYPES}")
+
     n_val = round(n * val_fraction)
-    jobs = [(seed, i, "train") for i in range(n - n_val)]
-    jobs += [(seed, i, "val") for i in range(n - n_val, n)]
+    jobs = []
+    split_sizes = (("train", n - n_val), ("val", n_val))
+    for split, count in split_sizes:
+        # Each split is independently balanced, with type counts differing by at most one.
+        split_seed = seed + (1 if split == "val" else 0)
+        scene_rng = np.random.default_rng([split_seed, 19])
+        scene_order = list(scene_rng.permutation(scene_types))
+        card_rng = np.random.default_rng([split_seed, 23])
+        card_order = list(card_rng.permutation(len(CARDS)))
+        single_index = 0
+        for local_index in range(count):
+            scene_type = scene_order[local_index % len(scene_order)]
+            single_card_id = None
+            if scene_type == "single":
+                single_card_id = card_order[single_index % len(card_order)]
+                single_index += 1
+                if single_index % len(card_order) == 0:
+                    card_rng.shuffle(card_order)
+            jobs.append((seed, len(jobs), split, scene_type, single_card_id))
     files = {}
     for split in ("train", "val"):
         (out / split / "images").mkdir(parents=True, exist_ok=True)
@@ -463,6 +583,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--aug", choices=["none", "basic", "full"], default="full")
     ap.add_argument("--min-cards", type=int, default=3)
     ap.add_argument("--max-cards", type=int, default=12)
+    ap.add_argument(
+        "--table-min-cards", type=int, default=2,
+        help="minimum cards in a non-overlapping table_spread scene",
+    )
+    ap.add_argument(
+        "--table-max-cards", type=int, default=8,
+        help="maximum cards in a non-overlapping table_spread scene",
+    )
+    ap.add_argument(
+        "--scene-type", choices=("all", *SCENE_TYPES), default="all",
+        help="scene to generate; all makes a balanced mix of single, table_spread, hand_fan",
+    )
     ap.add_argument("--no-thumb", action="store_true")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = ap.parse_args(argv)
@@ -471,15 +603,25 @@ def main(argv: list[str] | None = None) -> None:
         aug=args.aug,
         min_cards=args.min_cards,
         max_cards=args.max_cards,
+        table_min_cards=args.table_min_cards,
+        table_max_cards=args.table_max_cards,
         thumb_prob=0.0 if args.no_thumb else SynthConfig.thumb_prob,
     )
+    if cfg.min_cards < 1 or cfg.max_cards < cfg.min_cards:
+        ap.error("--min-cards/--max-cards must satisfy 1 <= min <= max")
+    if cfg.table_min_cards < 2 or cfg.table_max_cards < cfg.table_min_cards:
+        ap.error("--table-min-cards/--table-max-cards must satisfy 2 <= min <= max")
     backgrounds, hands = _list_images(args.backgrounds_dir), _list_images(args.hands_dir)
     print(f"backgrounds: {len(backgrounds) or 'procedural'}  hand cut-outs: {len(hands)}")
     gen_args = (load_faces(args.cards_dir, args.placeholder_cards), cfg, backgrounds, hands)
     args.out.mkdir(parents=True, exist_ok=True)
     meta = {"config": asdict(cfg), "args": {k: str(v) for k, v in vars(args).items()}}
     (args.out / "config.json").write_text(json.dumps(meta, indent=2))
-    generate(args.out, args.n, args.val, gen_args, seed=args.seed, workers=args.workers)
+    scene_types = SCENE_TYPES if args.scene_type == "all" else (args.scene_type,)
+    generate(
+        args.out, args.n, args.val, gen_args, seed=args.seed, workers=args.workers,
+        scene_types=scene_types,
+    )
     print(f"done → {args.out}")
 
 

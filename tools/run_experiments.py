@@ -4,14 +4,15 @@
   python tools/run_experiments.py exp2                       # the 4 box variants
   python tools/run_experiments.py exp1 --variant corner_obb  # training data, best variant
   python tools/run_experiments.py exp2-corner_obb            # a single run
+  python tools/run_experiments.py mixed-scenes-full_obb      # fresh 3-scene detector run
   python tools/run_experiments.py exp2-corner_obb --size s   # same run with YOLO11s
   python tools/run_experiments.py --summary                  # results tables (markdown)
 
-Each run: generate synthetic hands → export one box variant → train → evaluate on the real
+Each run: generate balanced synthetic card scenes → export one box variant → train → evaluate on the real
 test set (data/real/test, with and without the known card count). Every step is skipped when
 its output exists, so the same command resumes after an interruption; an interrupted training
 continues from its last epoch. Runs that share data share it (all exp2 runs use the same
-synthetic hands; `exp1` with `--aug full` is the matching exp2 run).
+synthetic scenes; `exp1` with `--aug full` is the matching exp2 run).
 
 `--size` picks the YOLO11 model size (n = nano, the default; s = small, ~3x the parameters;
 m = medium). Runs with a size other than n get a `-yolo11<size>` suffix, so their results
@@ -59,7 +60,7 @@ class Run:
     @property
     def data_key(self) -> str:
         """Name of the exported dataset: runs that train on the same data share it."""
-        return f"v1-{self.variant}-aug_{self.aug}" + (f"-real{self.real}" if self.real else "")
+        return f"v2-mixed-{self.variant}-aug_{self.aug}" + (f"-real{self.real}" if self.real else "")
 
 
 def sized(run: Run, size: str) -> Run:
@@ -79,8 +80,13 @@ def exp1_runs(variant: str) -> list[Run]:
     return runs
 
 
+def mixed_scene_runs() -> list[Run]:
+    # A distinct run name keeps this from silently reusing older fan-only model weights.
+    return [Run("mixed-scenes-full_obb", "full_obb")]
+
+
 def all_runs(variant: str) -> dict[str, Run]:
-    return {r.name: r for r in exp2_runs() + exp1_runs(variant)}
+    return {r.name: r for r in exp2_runs() + exp1_runs(variant) + mixed_scene_runs()}
 
 
 def select(targets: list[str], variant: str, size: str = "n") -> list[Run]:
@@ -135,14 +141,15 @@ def sh(*args) -> None:
 
 
 def synth_dir(aug: str) -> Path:
-    return ROOT / "data" / "synth" / f"v1-aug_{aug}"
+    return ROOT / "data" / "synth" / f"v2-mixed-aug_{aug}"
 
 
 def ensure_synth(aug: str, workers: int) -> Path:
     out = synth_dir(aug)
     if (out / ".complete").exists():
         return out
-    sh("-m", "jass_cv.synth", "--out", out, "--n", SYNTH_N, "--aug", aug, "--workers", workers)
+    sh("-m", "jass_cv.synth", "--out", out, "--n", SYNTH_N, "--aug", aug,
+       "--scene-type", "all", "--workers", workers)  # fmt: skip
     (out / ".complete").write_text("")
     return out
 
@@ -270,7 +277,11 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     if args.list or args.summary:
-        groups = {"Experiment 2": exp2_runs(), "Experiment 1": exp1_runs(args.variant)}
+        groups = {
+            "Experiment 2": exp2_runs(),
+            "Experiment 1": exp1_runs(args.variant),
+            "Mixed scene training": mixed_scene_runs(),
+        }
         for title, runs in groups.items():
             print(f"\n{title}\n")
             if args.summary:

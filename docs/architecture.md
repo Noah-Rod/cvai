@@ -2,10 +2,10 @@
 
 ## Goal
 
-Recognise the cards of a **fanned Jass hand, photographed from the player's own point of
-view**. The hand holds a variable number of cards (e.g. 9 in Schieber, 12 in three-player
-Jass, fewer after playing). A photo taken after each card is played tells which card
-it was.
+The app's primary path identifies **one Jass card per photo** by matching it to the 36 reference
+faces in `data/cards/`. A separate YOLO experiment uses synthetic images to study scenes with
+one card, cards spread apart on a table, or a fanned hand. The detector experiment does not
+replace the one-card matcher used by the API and frontend.
 
 The project is a small **study** with an app as its demo:
 
@@ -16,13 +16,13 @@ The project is a small **study** with an app as its demo:
 
 | # | Topic | Decision | Why |
 |---|---|---|---|
-| D1 | Use case | Fanned hand, own POV, variable hand size | One focused, hard CV problem (overlap, rotation, cards that look alike) |
+| D1 | App use case | One visible card per photo; tight crops or wider photos with one card | Direct reference matching avoids relying on a poorly performing classifier for this path |
 | D2 | What we label | **Compared experimentally** (experiment 2) | Corners are readable but sometimes not enough, so the answer isn't obvious |
 | D3 | Training data | **Synthetic** (own generator) + a few real photos | Labels for free, any amount; the generator is our own CV work |
 | D4 | Labeling | **Label Studio, self-hosted** (`docker compose --profile label`) | Only needed for the small real set; data stays local |
-| D5 | Model | Ultralytics YOLO11n (upright boxes) / YOLO11n-obb (rotated boxes) | Fast path, both box types, same code; AGPL is fine for a course project |
+| D5 | Scene model | Ultralytics YOLO11n (upright boxes) / YOLO11n-obb (rotated boxes); API defaults to `TemplateMatcher` | Keep one-card matching separate from multi-card scene experiments |
 | D6 | Training compute | Same `tools/train.py` locally on Windows (CPU, slow) **or on the school GPU hub** (JupyterHub), driven by `tools/run_experiments.py`; Kaggle as fallback | No GPU in the laptops; experiments need ~8 runs; the hub has no weekly quota and needs no dataset uploads |
-| D7 | Serving | PyTorch inside the API, local only | No deployment, so image size doesn't matter |
+| D7 | Serving | OpenCV template similarity in the API; YOLO weights are used by detector tools | The app can identify a reference crop without a training checkpoint |
 | D8 | Live view | OpenCV desktop tool now; in-browser live view is a stretch goal | Browser live view is nice-to-have |
 | D9 | Data & weights storage | Card photos in git; generated data (`data/synth`, `data/exports`) git-ignored; weights as GitHub Release assets | Card photos are small and needed by everyone; generated data is reproducible from cards + seed |
 | D10 | Deliverables | Live demo + final presentation | |
@@ -34,9 +34,10 @@ flowchart LR
     subgraph data["Data (person A)"]
         photos["36 card photos"] --> extract["tools/extract_cards.py<br/>(outline → perspective warp)"]
         extract --> faces[("data/cards")]
-        faces --> synth["jass_cv.synth<br/>fan layout · occlusion · thumb<br/>lighting · blur · noise"]
+        faces --> matcher["TemplateMatcher<br/>localize · rectify · compare"]
+        faces --> synth["jass_cv.synth<br/>single · table spread · hand fan<br/>perspective · lighting · blur"]
         bg[("backgrounds / hand cut-outs")] --> synth
-        synth --> ann[("synthetic annotations<br/>quad · corner · visibility")]
+        synth --> ann[("synthetic annotations<br/>scene type · quad · corner · visibility")]
         real["real POV photos"] --> ls["Label Studio"] --> conv["labelstudio_to_annotations.py"] --> realann[("real annotations")]
         real --> csv[("test: hands.csv<br/>card list per photo")]
     end
@@ -48,10 +49,9 @@ flowchart LR
         weights --> eval["tools/evaluate.py<br/>card P/R/F1 · exact-hand accuracy"]
         csv --> eval
     end
-    subgraph app["Demo"]
-        weights --> api["FastAPI"]
-        api --> fe["Streamlit<br/>hand · played card"]
-        api --> live["live_detect.py"]
+    subgraph app["One-card app"]
+        matcher --> api["FastAPI<br/>similarity"]
+        api --> fe["Streamlit<br/>single prediction"]
     end
 ```
 
@@ -105,9 +105,9 @@ Box mAP on the synthetic validation split is reported as a secondary number.
 src/jass_cv/
   cards.py        36 classes (single source of truth)
   geometry.py     card quad, corner region, homographies
-  synth.py        synthetic fanned-hand generator
+  synth.py        balanced single / table / fan scene generator
   dataset.py      annotation format + export to the 5 YOLO variants
-  detector.py     Detector interface: YoloDetector (upright + rotated), DummyDetector
+  detector.py     Template backend plus YOLO classifier and scene-box adapters
   hand.py         pick the hand (dedupe, top-N), diff two hands, score a hand
   api/main.py     FastAPI: /predict, /predict/annotated, /hand/diff, /classes, /health
   frontend/app.py Streamlit: hand view, "which card was played?"
@@ -132,6 +132,8 @@ Principles that stay from the scaffold:
 
 ## Known limitations / risks
 
+- **Reference photos vs new photos**: 36/36 on the stored card crops checks template coverage,
+  but does not establish accuracy on new phone photos, glare, shadows or camera angles.
 - **Synthetic vs real**: real hands have curved cards, real thumbs and fingers, glare and
   motion blur. Experiment 1 measures how big this gap is; real background photos and hand
   cut-outs (`data/hands/*.png`) are the main levers.

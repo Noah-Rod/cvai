@@ -1,4 +1,4 @@
-.PHONY: help start stop restart status logs open-frontend train
+.PHONY: help start stop restart status logs open-frontend train train-scenes
 
 COMPOSE ?= docker compose
 FRONTEND_URL ?= http://localhost:8501
@@ -22,6 +22,7 @@ help:
 	@echo "  make status   Show container status"
 	@echo "  make logs     Follow app logs"
 	@echo "  make train    Train up to X rounds (default X=1), then stop"
+	@echo "  make train-scenes  Train the scene detector on mixed synthetic scenes"
 
 start:
 	$(COMPOSE) up -d --build
@@ -47,5 +48,10 @@ train:
 	$(COMPOSE) --profile train run --rm trainer python tools/iterative_train.py \
 		--rounds $(if $(X),$(X),1) \
 		--batch $(if $(BATCH),$(BATCH),-1) \
-		--workers $(if $(WORKERS),$(WORKERS),auto) \
-		--cache-ram $(if $(CACHE_RAM),$(CACHE_RAM),auto)
+		--workers $(if $(WORKERS),$(WORKERS),auto)
+
+train-scenes:
+	$(COMPOSE) --profile train run --rm trainer python tools/run_experiments.py mixed-scenes-full_obb \
+		--epochs $(if $(EPOCHS),$(EPOCHS),50) \
+		--batch $(if $(BATCH),$(BATCH),16) \
+		--workers $(if $(WORKERS),$(WORKERS),4)

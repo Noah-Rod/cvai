@@ -5,7 +5,7 @@ Ground truth is a CSV with one row per photo (cards separated by spaces):
   file,cards
   IMG_0001.jpg,rosen_ass rosen_6 eicheln_under schellen_koenig ...
 
-  python tools/evaluate.py --weights models/v1-corner_obb.pt --images data/real/test/images \\
+  python tools/evaluate.py --weights models/mixed-scenes-full_obb.pt --images data/real/test/images \\
       --hands data/real/test/hands.csv --known-count
 
 Reports card precision/recall/F1, the share of hands where *every* card is right, per-card
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from jass_cv.cards import CLASS_NAMES  # noqa: E402
-from jass_cv.detector import YoloDetector  # noqa: E402
+from jass_cv.detector import YoloObjectDetector  # noqa: E402
 from jass_cv.hand import score_hand, select_hand  # noqa: E402
 
 
@@ -57,7 +57,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "runs" / "eval")
     args = ap.parse_args()
 
-    detector = YoloDetector(args.weights, args.device, args.imgsz)
+    detector = YoloObjectDetector(args.weights, args.device, args.imgsz)
     hands = read_hands(args.hands)
     tp = fp = fn = exact = 0
     per_card_hit, per_card_total, confusions = Counter(), Counter(), Counter()

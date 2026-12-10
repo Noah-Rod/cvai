@@ -85,9 +85,16 @@ def test_model_size_changes_checkpoint_and_name_but_not_data():
 
 def test_exp1_full_augmentation_shares_the_exp2_dataset():
     keys = {r.name: r.data_key for r in rx.exp1_runs("corner_obb")}
-    assert keys["exp2-corner_obb"] == "v1-corner_obb-aug_full"
-    assert keys["exp1-corner_obb-real20"] == "v1-corner_obb-aug_full-real20"
+    assert keys["exp2-corner_obb"] == "v2-mixed-corner_obb-aug_full"
+    assert keys["exp1-corner_obb-real20"] == "v2-mixed-corner_obb-aug_full-real20"
     assert len(set(keys.values())) == len(keys)
+
+
+def test_mixed_scene_run_has_a_fresh_checkpoint_name():
+    run = rx.select(["mixed-scenes-full_obb"], "corner_obb")[0]
+    assert run.name == "mixed-scenes-full_obb"
+    assert run.variant == "full_obb"
+    assert run.data_key == "v2-mixed-full_obb-aug_full"
 
 
 def test_summary_adds_other_sizes_once_they_have_results(tmp_path, monkeypatch):

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from jass_cv.config import get_settings
+from jass_cv.template_matcher import CardNotFoundError
 
 
 @pytest.fixture
@@ -35,12 +36,16 @@ def test_classes(client):
 
 
 def test_predict(client):
-    r = client.post("/predict", files={"file": ("x.jpg", _jpeg())}, params={"conf": 0.5})
+    r = client.post("/predict", files={"file": ("x.jpg", _jpeg())})
     assert r.status_code == 200
     body = r.json()
     assert (body["image_width"], body["image_height"]) == (320, 240)
-    assert body["cards"] == ["rosen_ass"]
-    assert body["detections"][0]["bbox"]["x2"] <= 320
+    assert body["prediction"]["card"] == "rosen_ass"
+    assert body["prediction"]["display_name"] == "Rosen Ass"
+    assert body["prediction"]["confidence"] == 0.99
+    assert "top_predictions" not in body
+    assert "confidence_threshold" not in body
+    assert "uncertainty" not in body["prediction"]
 
 
 def test_predict_annotated(client):
@@ -55,9 +60,19 @@ def test_predict_rejects_non_image(client):
     assert r.status_code == 400
 
 
-def test_predict_max_cards(client):
-    r = client.post("/predict", files={"file": ("x.jpg", _jpeg())}, params={"max_cards": 1})
-    assert r.status_code == 200 and len(r.json()["detections"]) == 1
+def test_predict_returns_clear_error_when_card_is_ambiguous(client):
+    class AmbiguousDetector:
+        name = "template-matcher"
+        score_type = "similarity"
+
+        def predict(self, image):
+            raise CardNotFoundError("More than one card boundary was found.")
+
+    client.app.state.detector = AmbiguousDetector()
+    response = client.post("/predict", files={"file": ("x.jpg", _jpeg())})
+
+    assert response.status_code == 422
+    assert "More than one card boundary" in response.json()["detail"]
 
 
 def test_hand_diff(client):

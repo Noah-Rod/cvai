@@ -31,9 +31,9 @@ from jass_cv.schemas import Detection, PredictionResponse  # noqa: E402
 
 class LocalPredictor:
     def __init__(self, weights: Path, device: str, imgsz: int) -> None:
-        from jass_cv.detector import YoloDetector
+        from jass_cv.detector import YoloObjectDetector
 
-        self.detector = YoloDetector(weights, device, imgsz)
+        self.detector = YoloObjectDetector(weights, device, imgsz)
         self.name = f"local:{self.detector.name}"
 
     def __call__(self, frame_bgr: np.ndarray, conf: float, iou: float) -> list[Detection]:

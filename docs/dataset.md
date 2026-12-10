@@ -6,7 +6,7 @@ git-ignored (see `data/README.md`).
 | Data | Used for | Effort |
 |---|---|---|
 | 36 card faces (`data/cards/`) | input of the generator | 36 photos + 1 command |
-| Synthetic hands (`data/synth/`) | training + validation | generated |
+| Synthetic card scenes (`data/synth/`) | scene detector training + validation | generated |
 | Real POV photos (`data/real/`) | **test** (all experiments) + a few for training (experiment 1) | photos + labeling |
 
 ## Classes
@@ -81,19 +81,23 @@ Optional but valuable for realism:
 - `data/hands/`: a few RGBA PNG cut-outs of thumbs/hands (e.g. cut out with any
   background-removal tool). Used as occluders instead of the default skin-coloured ellipse.
 
-## 2. Synthetic hands
+## 2. Synthetic card scenes
 
 ```bash
-uv run --extra synth python -m jass_cv.synth --out data/synth/v1 --n 3000 --aug full
+uv run --extra synth python -m jass_cv.synth --out data/synth/v2-mixed --n 3000 --aug full
 # smoke test without card photos:
 uv run --extra synth python -m jass_cv.synth --out data/synth/smoke --n 50 --placeholder-cards
 ```
 
-Each image has 3–12 cards (`--min-cards/--max-cards`) fanned around a pivot, a random
-rotation, perspective, a thumb, and photometric augmentation (`--aug none|basic|full`).
+By default, images are split evenly among three scene types, with each split independently
+balanced: `single` contains one card, `table_spread` contains 2–8 fully visible cards arranged
+apart on a table, and `hand_fan` contains 3–12 cards with the existing fan/occlusion layout.
+Single-card samples cycle evenly through all 36 labels. Use `--scene-type single`,
+`--scene-type table_spread`, or `--scene-type hand_fan` to generate only one type. Card counts,
+rotation, perspective, backgrounds and photometric augmentation (`--aug none|basic|full`) vary.
 `--seed` makes it reproducible; `--workers` parallelises it (default: all cores but one).
 
-Every card in `annotations.jsonl` has:
+Each `annotations.jsonl` row includes `scene_type`. Every card annotation has:
 
 | Field | Meaning |
 |---|---|
@@ -102,16 +106,16 @@ Every card in `annotations.jsonl` has:
 | `visible` | fraction of the card that is visible |
 | `corner_visible` | fraction of the corner that is visible |
 | `visible_bbox` | upright box of the visible pixels |
-| `layer` | 0 = bottom of the fan |
+| `layer` | draw order (fan scenes use 0 = bottom of the fan) |
 
-**Look at the images before training** (open a few in `data/synth/v1/train/images`). Do they
+**Look at the images before training** (open a few in `data/synth/v2-mixed/train/images`). Do they
 look like your real photos? That's the main lever for experiment 1.
 
 ## 3. Export to YOLO (one dataset per box variant)
 
 ```bash
 uv run --extra synth python -m jass_cv.dataset export --variant corner_obb \
-    --train data/synth/v1/train --val data/synth/v1/val --out data/exports/v1-corner_obb
+    --train data/synth/v2-mixed/train --val data/synth/v2-mixed/val --out data/exports/v2-mixed-corner_obb
 ```
 
 Variants: `full_aabb`, `full_obb`, `visible_aabb`, `corner_aabb`, `corner_obb` (see
@@ -121,7 +125,7 @@ almost fully hidden (< 5 % visible) get no box at all (`--min-visible`).
 Images are hard-linked, not copied, so the five exports cost almost no disk space.
 
 For experiment 1, add real photos to training by repeating `--train`:
-`--train data/synth/v1/train --train data/real/train`.
+`--train data/synth/v2-mixed/train --train data/real/train`.
 
 ## 4. Real photos
 

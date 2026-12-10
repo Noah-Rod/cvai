@@ -10,6 +10,8 @@ dist/
 # Generated data is reproducible from data/cards + seed; never commit it
 data/synth/
 data/exports/
+data/card-classification-synthetic/
+data/card-classification-runs/
 
 # Model artefacts are not versioned in git (see docs/architecture.md, "data versioning")
 models/*
