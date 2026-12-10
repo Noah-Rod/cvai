@@ -61,7 +61,7 @@ password. Later sessions: `cd cvai && source .venv/bin/activate && git pull`.
 
 **Real photos.** The runs evaluate on `data/real/test/` (images + `hands.csv`, see
 [dataset.md](dataset.md#4-real-test-photos)); training is synthetic only. Zip `data/real/` on
-your laptop, drag the zip into the JupyterLab file browser, then `unzip real.zip -d data/`.
+your laptop, drag the zip into the JupyterLab file browser, then `python -m zipfile -e real.zip data/`.
 Without a test set the runs still train; evaluation is skipped and runs again later.
 
 **Start the runs**
@@ -102,7 +102,7 @@ memory, pass `--batch 8`; `--batch -1` lets Ultralytics pick the largest batch t
 
 ```bash
 python tools/run_experiments.py --summary    # both results tables, ready for project-plan.md
-zip -r results.zip models runs/eval runs/*/results.csv runs/*/*.png
+python -m zipfile -c results.zip models runs   # the hub has no zip; folders keep their paths
 ```
 
 Download `results.zip` (right-click → *Download*). `models/*.pt` are the weights for the app;
