@@ -130,7 +130,7 @@ def main() -> None:
         thumbs += [np.zeros_like(thumbs[0])] * (-len(thumbs) % 9)
         rows = [np.hstack(thumbs[i : i + 9]) for i in range(0, len(thumbs), 9)]
         cv2.imwrite(str(args.out / "_overview.jpg"), np.vstack(rows))
-    print(f"extracted {len(done)}/36 → {args.out}")
+    print(f"extracted {len(done)}/36 -> {args.out}")
     if failed:
         print("missing or unreadable input photos:")
         for label in failed:
