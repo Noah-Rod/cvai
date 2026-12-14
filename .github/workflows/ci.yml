@@ -15,4 +15,4 @@ jobs:
           python-version: "3.12"
       - run: uv run --extra dev ruff check src tools tests
       - run: uv run --extra dev ruff format --check src tools tests
-      - run: uv run --extra dev pytest -q
+      - run: uv run --extra dev --extra frontend pytest -q

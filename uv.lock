@@ -843,7 +843,7 @@ requires-dist = [
     { name = "requests", marker = "extra == 'frontend'", specifier = ">=2.32" },
     { name = "requests", marker = "extra == 'live'", specifier = ">=2.32" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
-    { name = "streamlit", marker = "extra == 'frontend'", specifier = ">=1.50" },
+    { name = "streamlit", marker = "extra == 'frontend'", specifier = ">=1.67" },
     { name = "ultralytics", marker = "extra == 'api'", specifier = ">=8.3" },
     { name = "ultralytics", marker = "extra == 'inference'", specifier = ">=8.3" },
     { name = "ultralytics", marker = "extra == 'live'", specifier = ">=8.3" },

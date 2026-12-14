@@ -23,7 +23,7 @@ The project is a small **study** with an app as its demo:
 | D5 | Model | Ultralytics YOLO11n (upright boxes) / YOLO11n-obb (rotated boxes) | Fast path, both box types, same code; AGPL is fine for a course project |
 | D6 | Training compute | Same `tools/train.py` locally on Windows (CPU, slow) **or on the school GPU hub** (JupyterHub), driven by `tools/run_experiments.py`; Kaggle as fallback | No GPU in the laptops; experiments need ~6 runs; the hub has no weekly quota and needs no dataset uploads |
 | D7 | Serving | PyTorch inside the API, local only | No deployment, so image size doesn't matter |
-| D8 | Live view | OpenCV desktop tool now; in-browser live view is a stretch goal | Browser live view is nice-to-have |
+| D8 | Live view | In the browser: the app's *Live camera* tab (custom Streamlit component). The browser owns the camera and sends one JPEG frame at a time; the frontend asks the API and the boxes are drawn over the video. `live_detect.py` (OpenCV window) stays as a dev tool | Works with `make start`, since Docker Desktop can't pass a webcam into a container; any camera the browser sees; the frontend still only talks to the API |
 | D9 | Data & weights storage | Card photos in git; generated data (`data/synth`, `data/exports`) git-ignored; weights as GitHub Release assets | Card photos are small and needed by everyone; generated data is reproducible from cards + seed |
 | D10 | Deliverables | Live demo + final presentation | |
 
@@ -48,7 +48,7 @@ flowchart LR
     end
     subgraph app["Demo"]
         weights --> api["FastAPI"]
-        api --> fe["Streamlit<br/>hand · played card"]
+        api --> fe["Streamlit<br/>photo · live camera<br/>hand · played card"]
         api --> live["live_detect.py"]
     end
 ```
@@ -108,9 +108,11 @@ src/jass_cv/
   synth.py        synthetic fanned-hand generator
   dataset.py      annotation format + export to the 5 YOLO variants
   detector.py     Detector interface: YoloDetector (upright + rotated), DummyDetector
-  hand.py         pick the hand (dedupe, top-N), diff two hands, score a hand
+  hand.py         pick the hand (dedupe, top-N), vote over video frames, diff and score hands
   api/main.py     FastAPI: /predict, /predict/annotated, /hand/diff, /classes, /health
-  frontend/app.py Streamlit: hand view, "which card was played?"
+  frontend/app.py Streamlit: photo / snapshot / live camera, "which card was played?"
+  frontend/live.py            live camera: frame → API → boxes, hand voted over frames
+  frontend/live_camera.py/.js browser camera component (st.components.v2)
 tools/
   extract_cards.py            card photos → straightened faces
   corner_region_report.py     compare corner regions (distinctiveness vs visibility)

@@ -31,7 +31,7 @@ synth = [
     "opencv-python>=4.9",
 ]
 frontend = [
-    "streamlit>=1.50",
+    "streamlit>=1.67",  # st.components.v2 and tabs that know which one is open
     "requests>=2.32",
 ]
 live = [
