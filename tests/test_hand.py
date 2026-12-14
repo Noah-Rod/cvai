@@ -6,6 +6,7 @@ from jass_cv.hand import (
     score_hand,
     select_hand,
     sort_cards,
+    stable_hand,
 )
 
 
@@ -46,3 +47,23 @@ def test_score_hand():
     s = score_hand({"a_1", "a_2", "x"}, {"a_1", "a_2", "a_3"})
     assert (s.tp, s.fp, s.fn, s.exact) == (2, 1, 1, False)
     assert score_hand({"a"}, {"a"}).exact
+
+
+def test_stable_hand_votes_over_frames():
+    a, b, c = (make_detection(i, 0.8, (0, 0, 10, 10)) for i in range(3))
+    frames = [[a, b], [a, b, c], [a], [a, b]]  # c is a one-frame flicker, b is missed once
+    assert stable_hand(frames) == sort_cards([a.label, b.label])
+    assert stable_hand(frames[1:2]) == sort_cards([a.label, b.label, c.label])
+    assert stable_hand([]) == []
+
+
+def test_stable_hand_with_known_size_keeps_the_most_seen():
+    a = make_detection(0, 0.9, (0, 0, 10, 10))
+    b = make_detection(1, 0.3, (0, 0, 10, 10))
+    c = make_detection(2, 0.8, (0, 0, 10, 10))
+    frames = [[a, b], [a, c], [a, b]]
+    assert stable_hand(frames, max_cards=2) == sort_cards([a.label, b.label])
+    # same count: the more confident card wins
+    assert stable_hand([[a, b], [a, c]], max_cards=2) == sort_cards([a.label, c.label])
+    # two boxes of the same card in one frame count once
+    assert stable_hand([[a, a], [c], [c]], max_cards=1) == [c.label]

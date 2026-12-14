@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from jass_cv.cards import RANKS, SUITS, card_by_label
@@ -34,6 +35,29 @@ def sort_cards(labels: Iterable[str]) -> list[str]:
         return SUITS.index(card.suit), RANKS.index(card.rank)
 
     return sorted(set(labels), key=key)
+
+
+def stable_hand(
+    frames: Sequence[Sequence[Detection]], max_cards: int | None = None, min_share: float = 0.5
+) -> list[str]:
+    """The hand seen over the last few video frames, sorted like a player would.
+
+    A live video flickers: a card is missed in one frame, a wrong guess shows up in the next.
+    Voting over the frames gives a hand that only changes when the cards do. A card counts
+    if it is in at least `min_share` of the frames. With a known hand size, keep instead
+    the N cards seen most often (ties: the higher summed confidence), like `select_hand`.
+    """
+    seen: Counter[str] = Counter()
+    confidence: Counter[str] = Counter()
+    for frame in frames:
+        for d in dedupe_by_card(list(frame)):
+            seen[d.label] += 1
+            confidence[d.label] += d.confidence
+    if max_cards:
+        cards = sorted(seen, key=lambda c: (-seen[c], -confidence[c]))[:max_cards]
+    else:
+        cards = [c for c, n in seen.items() if n >= min_share * len(frames)]
+    return sort_cards(cards)
 
 
 @dataclass
