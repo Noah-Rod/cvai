@@ -110,12 +110,23 @@ def _poly_bounds(poly: list[list[float]]) -> tuple[float, float, float, float]:
 
 
 def load_detector(settings: Settings) -> Detector:
-    backend = settings.model_backend
+    """`yolo` fails on missing or unusable weights; `auto` falls back to the dummy instead.
+
+    Under Docker a startup error makes the API exit and restart forever, so `auto` (the
+    default) never raises: it logs why the weights were not used and serves the dummy.
+    """
+    backend, path = settings.model_backend, settings.model_path
     if backend == "dummy":
         return DummyDetector()
-    if settings.model_path.exists():
-        return YoloDetector(settings.model_path, settings.device, settings.img_size)
     if backend == "yolo":
-        raise FileNotFoundError(f"Model weights not found: {settings.model_path}")
-    log.warning("No weights at %s - falling back to DummyDetector", settings.model_path)
-    return DummyDetector()
+        if not path.is_file():
+            raise FileNotFoundError(f"Model weights not found: {path}")
+        return YoloDetector(path, settings.device, settings.img_size)
+    if not path.is_file():
+        log.warning("No weights at %s - falling back to DummyDetector", path)
+        return DummyDetector()
+    try:
+        return YoloDetector(path, settings.device, settings.img_size)
+    except Exception:
+        log.exception("Could not load %s - falling back to DummyDetector", path)
+        return DummyDetector()
